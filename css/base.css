@@ -1103,7 +1103,7 @@ body.read-only .txn { cursor: default; }
 .md p { margin: 0; }
 .md ul, .md ol { margin: 2px 0; padding-left: 22px; }
 .md ul.md-check { list-style: none; padding-left: 4px; }
-.md ul.md-check li.done { opacity: .6; text-decoration: line-through; }
+
 .md code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; font-size: .9em; }
 .md .md-gap { height: 8px; }
 .md a { color: var(--primary); }
@@ -1146,3 +1146,21 @@ body.read-only .txn { cursor: default; }
 .sal-tplsel select { width: auto; padding: 6px 10px; }
 .sal-table .neg { color: var(--danger); }
 .sal-del { margin-top: 10px; text-align: right; }
+
+/* Checklist di Note */
+.md ul.md-check li { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; }
+.md-box { flex: none; width: 18px; height: 18px; margin-top: 3px; border: 2px solid var(--border); border-radius: 5px; display: grid; place-items: center;
+  font-size: .72rem; font-weight: 900; line-height: 1; color: var(--primary-text, #fff); }
+li.done > .md-box { background: var(--primary); border-color: var(--primary); }
+.md.md-live ul.md-check li { cursor: pointer; border-radius: 6px; padding: 4px 6px; margin-left: -6px; }
+.md.md-live ul.md-check li:hover { background: var(--surface-2); }
+.md ul.md-check li.done { text-decoration: none; }
+.md ul.md-check li.done > span:last-child { text-decoration: line-through; opacity: .6; }
+.nt-cl { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: .9rem; }
+.nt-cl li { display: flex; gap: 8px; align-items: flex-start; }
+.nt-cl li.done { opacity: .55; text-decoration: line-through; }
+.nt-cl .md-box { width: 15px; height: 15px; margin-top: 3px; font-size: .6rem; }
+.nt-card.t-checklist { --nt-c: #10b981; }
+.nt-prog { height: 5px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin-top: auto; }
+.nt-prog i { display: block; height: 100%; background: var(--nt-c, var(--primary)); transition: width .3s; }
+.nt-progl { margin-top: -4px; }

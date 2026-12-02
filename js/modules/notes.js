@@ -8,6 +8,7 @@ import { today, addDays, weekStart, fmtShort, fmtLong, parse } from '../date.js'
 
 export const TIPE = {
   catatan:  { icon: '📝', label: 'Catatan' },
+  checklist:{ icon: '☑️', label: 'Checklist' },
   belajar:  { icon: '📚', label: 'Hasil belajar' },
   harian:   { icon: '📔', label: 'Jurnal harian' },
   mingguan: { icon: '🗓️', label: 'Jurnal mingguan' }
@@ -19,6 +20,7 @@ const MOOD_LBL = ['Berat', 'Kurang', 'Biasa', 'Baik', 'Luar biasa'];
 const TEMPLATE = {
   harian: '## Yang aku syukuri hari ini\n- \n\n## Yang berjalan baik\n- \n\n## Yang bisa diperbaiki\n- \n\n## Rencana besok\n- ',
   mingguan: '## Pencapaian minggu ini\n- \n\n## Tantangan\n- \n\n## Pelajaran\n- \n\n## Fokus minggu depan\n- ',
+  checklist: '- [ ] ',
   belajar: '## Topik\n\n\n## Poin penting\n- \n\n## Yang masih bingung\n- \n\n## Sumber\n- '
 };
 
@@ -41,13 +43,15 @@ function inline(s) {
 export function renderMd(src) {
   const out = []; let list = null;
   const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
-  for (const raw of String(src || '').split('\n')) {
+  const lines = String(src || '').split('\n');
+  for (let ln = 0; ln < lines.length; ln++) {
+    const raw = lines[ln];
     const line = raw.trimEnd();
     let m;
     if ((m = line.match(/^(#{1,3})\s+(.*)$/))) { close(); out.push(`<h${m[1].length + 2}>${inline(m[2])}</h${m[1].length + 2}>`); }
     else if ((m = line.match(/^\s*[-*•]\s+\[( |x|X)\]\s*(.*)$/))) {
       if (list !== 'ul class="md-check"') { close(); out.push('<ul class="md-check">'); list = 'ul class="md-check"'; }
-      out.push(`<li class="${m[1] === ' ' ? '' : 'done'}">${m[1] === ' ' ? '☐' : '☑'} ${inline(m[2])}</li>`);
+      if (m[2].trim() || m[1] !== ' ') out.push(`<li class="${m[1] === ' ' ? '' : 'done'}" data-ln="${ln}"><span class="md-box">${m[1] === ' ' ? '' : '✓'}</span><span>${inline(m[2])}</span></li>`);
     }
     else if ((m = line.match(/^\s*[-*•]\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } if (m[1].trim()) out.push(`<li>${inline(m[1])}</li>`); }
     else if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) { if (list !== 'ol') { close(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${inline(m[1])}</li>`); }
@@ -56,6 +60,11 @@ export function renderMd(src) {
   }
   close();
   return out.join('').replace(/<ul class="md-check"><\/ul class="md-check">/g, '').replace(/<\/ul class="md-check">/g, '</ul>');
+}
+// Progres checklist: { done, total }
+export function checkStat(src) {
+  const items = String(src || '').split('\n').map(l => l.match(/^\s*[-*•]\s+\[( |x|X)\]\s*(.*)$/)).filter(m => m && (m[2].trim() || m[1] !== ' '));
+  return { done: items.filter(m => m[1] !== ' ').length, total: items.length, items };
 }
 // Teks polos untuk cuplikan kartu (tanpa baris kerangka kosong)
 const plain = s => String(s || '').split('\n')
@@ -154,6 +163,9 @@ function match(n) {
 function card(n, i) {
   const t = TIPE[n.tipe] || TIPE.catatan;
   const snip = plain(n.isi);
+  const cs = checkStat(n.isi);
+  const body = `<ul class="nt-cl">${cs.items.slice(0, 5).map(m => `<li class="${m[1] !== ' ' ? 'done' : ''}"><span class="md-box">${m[1] !== ' ' ? '✓' : ''}</span>${esc(m[2])}</li>`).join('')}
+       ${cs.total > 5 ? `<li class="muted">+${cs.total - 5} lagi</li>` : ''}</ul>`;
   return `
     <article class="card nt-card t-${n.tipe} ${n.pinned ? 'pinned' : ''}" data-nid="${n.id}" style="animation-delay:${Math.min(i, 12) * 40}ms" tabindex="0">
       <header class="nt-meta">
@@ -161,7 +173,8 @@ function card(n, i) {
         <span>${n.pinned ? '📌 ' : ''}${n.rahasia ? '🔒 ' : ''}${dateLabel(n)}</span>
       </header>
       <h3 class="nt-title">${n.mood ? `<span class="nt-mood" title="${MOOD_LBL[n.mood - 1]}">${MOOD[n.mood - 1]}</span>` : ''}${esc(titleOf(n))}</h3>
-      ${snip ? `<p class="nt-snip">${esc(snip.slice(0, 260))}</p>` : '<p class="nt-snip muted">Belum ada isi.</p>'}
+      ${n.tipe === 'checklist' && cs.total ? body : n.tipe === 'checklist' ? '<p class="nt-snip muted">Belum ada isi.</p>' : snip ? `<p class="nt-snip">${esc(snip.slice(0, 260))}</p>` : '<p class="nt-snip muted">Belum ada isi.</p>'}
+      ${cs.total ? `<div class="nt-prog"><i style="width:${cs.done / cs.total * 100}%"></i></div><span class="nt-progl muted small">☑️ ${cs.done}/${cs.total} selesai</span>` : ''}
       ${(n.tags || []).length ? `<div class="nt-tags">${n.tags.map(g => `<button class="nt-tag" data-tag="${esc(g)}">#${esc(g)}</button>`).join('')}</div>` : ''}
     </article>`;
 }
@@ -207,7 +220,21 @@ function openView(n) {
       <button class="btn btn-ghost btn-sm" data-a="copy">📋 Salin teks</button>
       <button class="btn btn-ghost btn-sm danger-text" data-a="del">🗑️ Hapus</button>
     </div>
-    <p class="muted small">Terakhir diubah ${new Date(n.updated_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</p>`;
+    ${n.updated_at && !isNaN(new Date(n.updated_at)) ? `<p class="muted small">Terakhir diubah ${new Date(n.updated_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</p>` : ''}`;
+  const md = m.body.querySelector('.md');
+  if (!state.readOnly) md.classList.add('md-live');
+  md.onclick = async e => {
+    const li = e.target.closest('li[data-ln]'); if (!li || state.readOnly || e.target.closest('a')) return;
+    const lines = n.isi.split('\n'), ln = +li.dataset.ln;
+    lines[ln] = lines[ln].replace(/\[( |x|X)\]/, (_, c) => c === ' ' ? '[x]' : '[ ]');
+    const isi = lines.join('\n');
+    li.classList.toggle('done'); li.querySelector('.md-box').textContent = li.classList.contains('done') ? '✓' : '';
+    const { data, error } = await sb.from('notes').update({ isi }).eq('id', n.id).select().single();
+    if (error) { li.classList.toggle('done'); li.querySelector('.md-box').textContent = li.classList.contains('done') ? '✓' : ''; return toast('Gagal menyimpan: ' + error.message, 'error'); }
+    Object.assign(n, data); draw();
+    const cs = checkStat(isi);
+    if (cs.total && cs.done === cs.total && li.classList.contains('done')) sticker('🎉 Semua beres!');
+  };
   m.body.querySelector('[data-a=edit]').onclick = () => { m.close(); openEditor(n); };
   m.body.querySelector('[data-a=copy]').onclick = () => navigator.clipboard?.writeText(`${titleOf(n)}\n\n${n.isi}`).then(() => toast('Teks disalin'));
   m.body.querySelector('[data-a=pin]').onclick = async () => {
@@ -237,7 +264,7 @@ function quickNew(tipe) {
     const ex = notes.find(n => n.tipe === 'mingguan' && n.tanggal === w);
     return openEditor(ex || { tipe, tanggal: w });
   }
-  openEditor({ tipe: tab === 'belajar' ? 'belajar' : 'catatan', tanggal: today() });
+  openEditor({ tipe: ['belajar', 'checklist'].includes(tab) ? tab : 'catatan', tanggal: today() });
 }
 
 const draftKey = n => `bm_note_draft_${state.me.id}_${n.id || 'new-' + n.tipe}`;
@@ -263,7 +290,7 @@ function openEditor(n) {
           <label class="chip"><input type="radio" name="tipe" value="${k}" ${v.tipe === k ? 'checked' : ''}><span>${t.icon} ${t.label}</span></label>`).join('')}</div>
         <div class="row">
           <label class="grow">Judul <small class="muted">${isJournal(v.tipe) ? '(opsional)' : ''}</small>
-            <input name="judul" maxlength="150" value="${esc(v.judul)}" placeholder="${isJournal(v.tipe) ? 'Otomatis: Jurnal + tanggal' : v.tipe === 'belajar' ? 'Contoh: Kosakata HSK 3 bab 5' : 'Judul catatan'}"></label>
+            <input name="judul" maxlength="150" value="${esc(v.judul)}" placeholder="${isJournal(v.tipe) ? 'Otomatis: Jurnal + tanggal' : v.tipe === 'belajar' ? 'Contoh: Kosakata HSK 3 bab 5' : v.tipe === 'checklist' ? 'Contoh: Belanja bulanan, Persiapan ujian' : 'Judul catatan'}"></label>
           <label>${v.tipe === 'mingguan' ? 'Minggu mulai (Senin)' : 'Tanggal'}<input type="date" name="tanggal" value="${v.tanggal}" required></label>
         </div>
         ${isJournal(v.tipe) ? `<div class="nt-moods"><span class="muted small">Mood:</span>${MOOD.map((e, i) => `

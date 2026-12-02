@@ -5,6 +5,7 @@ import { logout } from '../auth.js';
 import { toast } from '../ui.js';
 import { fxEnabled, setFx, sticker } from '../fx.js';
 import { renderNotif } from './settings-notif.js';
+import { VIEW_CUR, getUsdIdr, idrPer } from '../currency.js';
 import { renderAccount, renderPersonel } from './settings-personel.js';
 
 // Pengaturan selalu milik user login sendiri (tidak terpengaruh mode pantau)
@@ -44,10 +45,10 @@ export default {
       <section class="card">
         <h2>Tampilan mata uang</h2>
         <div class="seg">
-          ${['IDR', 'USD'].map(c => `
-            <button class="${me.currency_view === c ? 'active' : ''}" data-cur="${c}">${c}</button>`).join('')}
+          ${Object.entries(VIEW_CUR).map(([c, v]) => `
+            <button class="${me.currency_view === c ? 'active' : ''}" data-cur="${c}" title="${v.name}">${v.label}</button>`).join('')}
         </div>
-        <p class="muted small">Data tetap disimpan dalam IDR, hanya tampilannya yang dikonversi.</p>
+        <p class="muted small">Data tetap disimpan dalam IDR, hanya tampilannya yang dikonversi. <span id="cur-rate"></span></p>
       </section>
 
       <section class="card" id="account-sec"></section>`;
@@ -63,9 +64,18 @@ export default {
       el.querySelectorAll('.theme-opt').forEach(x => x.classList.toggle('active', x === b));
     });
 
+    const showRate = async () => {
+      await getUsdIdr();
+      const c = state.me.currency_view, r = idrPer(c), box = el.querySelector('#cur-rate');
+      if (box) box.textContent = c !== 'IDR' && r ? `Kurs hari ini: 1 ${c === 'CNY' ? 'RMB' : c} = Rp ${Math.round(r).toLocaleString('id-ID')}` : '';
+    };
+    showRate();
     el.querySelectorAll('[data-cur]').forEach(b => b.onclick = async () => {
-      await save({ currency_view: b.dataset.cur });
+      await getUsdIdr();
+      const res = await save({ currency_view: b.dataset.cur });
+      if (res === false) return;
       el.querySelectorAll('[data-cur]').forEach(x => x.classList.toggle('active', x === b));
+      showRate();
     });
 
     el.querySelector('#fx-toggle').onchange = e => {
@@ -80,7 +90,7 @@ export default {
 
 async function save(patch) {
   const { error } = await sb.from('profiles').update(patch).eq('id', state.me.id);
-  if (error) return toast('Gagal menyimpan: ' + error.message, 'error');
+  if (error) { toast('Gagal menyimpan: ' + (/currency_view/i.test(error.message) ? 'jalankan dulu 14_checklist_kurs.sql di Supabase' : error.message), 'error'); return false; }
   Object.assign(state.me, patch);
   toast('Tersimpan');
 }
