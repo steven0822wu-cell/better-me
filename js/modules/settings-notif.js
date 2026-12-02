@@ -11,7 +11,7 @@ const DEFAULTS = {
   streak: { on: true, time: '21:00', min: 3 }, todo_penting: { on: true, time: '17:00' },
   gym: { on: true, time: '18:00', days: 3 }, budget: { on: true }, lupa_catat: { on: true, time: '21:00' },
   rekap: { on: true, time: '08:00' }, invest: { on: true, time: '19:00' }, target: { on: true, time: '08:00' },
-  wishlist: { on: true }
+  wishlist: { on: false }   // menu wishlist sudah diganti Note & Journal
 };
 const GROUPS = [
   ['To-do & Jadwal', [
@@ -27,9 +27,8 @@ const GROUPS = [
     ['lupa_catat', '🧾 Lupa catat keuangan', 'Kalau seharian belum ada transaksi'],
     ['rekap', '📊 Rekap bulanan', 'Tanggal 1 tiap bulan'],
     ['invest', '📈 Update harga investasi', 'Tiap Minggu, kalau harga belum diupdate > 7 hari']]],
-  ['Target & Wishlist', [
-    ['target', '🎯 Deadline target', 'H-7, H-1 dan hari H'],
-    ['wishlist', '🎁 Dana wishlist cukup', 'Saat tabungan wishlist mencapai harga']]]
+  ['Target', [
+    ['target', '🎯 Deadline target', 'H-7, H-1 dan hari H']]]
 ];
 
 let box, cfg, saveTimer;

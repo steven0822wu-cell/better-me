@@ -12,7 +12,7 @@ import habit from './modules/habit.js';
 import gym from './modules/gym.js';
 import finance from './modules/finance.js';
 import invest from './modules/invest.js';
-import wishlist from './modules/wishlist.js';
+import notes from './modules/notes.js';
 import target from './modules/target.js';
 import { placeholder } from './modules/placeholder.js';
 
@@ -26,12 +26,12 @@ export const NAV = [
   { route: 'finance',  icon: '💰', label: 'Finance' },
   { route: 'invest',   icon: '📈', label: 'Invest' },
   { route: 'target',   icon: '🎯', label: 'Target' },
-  { route: 'wishlist', icon: '🎁', label: 'Wishlist' },
+  { route: 'notes', icon: '📓', label: 'Note & Journal', short: 'Jurnal' },
   { route: 'settings', icon: '⚙️', label: 'Setting' }
 ];
 
 // Modul yang sudah jadi; sisanya placeholder sampai fasenya
-const MODULES = { home, settings, todo, habit, gym, finance, invest, wishlist, target };
+const MODULES = { home, settings, todo, habit, gym, finance, invest, notes, target };
 
 const $ = s => document.querySelector(s);
 
@@ -67,12 +67,12 @@ async function init() {
 }
 
 function buildNav() {
-  const html = NAV.map(n => `
+  const html = mobile => NAV.map(n => `
     <a href="#/${n.route}" data-route="${n.route}">
-      <span class="nav-icon">${n.icon}</span><span class="nav-label">${n.label}</span>
+      <span class="nav-icon">${n.icon}</span><span class="nav-label">${mobile && n.short || n.label}</span>
     </a>`).join('');
-  $('#sidebar-nav').innerHTML = html;
-  $('#bottom-nav').innerHTML = html;
+  $('#sidebar-nav').innerHTML = html(false);
+  $('#bottom-nav').innerHTML = html(true);
 }
 
 // Siapa saja yang boleh dipantau (aturan sama dengan database):
