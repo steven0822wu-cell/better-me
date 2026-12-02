@@ -55,7 +55,23 @@ export const JENIS_GAJI = {
   }
 };
 const jenisOf = s => JENIS_GAJI[s?.jenis] ? s.jenis : 'guru';
-const colOf = s => JENIS_GAJI[jenisOf(s)].col;
+// Satu tabel bisa gabungan beberapa pekerjaan: tiap bagian menyimpan jenisnya sendiri
+const secJenis = (sec, slip) => JENIS_GAJI[sec?.jenis] ? sec.jenis : jenisOf(slip);
+const colFor = (sec, slip) => JENIS_GAJI[secJenis(sec, slip)].col;
+const jenisList = slip => { const l = [...new Set((slip?.sections || []).map(x => secJenis(x, slip)))]; return l.length ? l : [jenisOf(slip)]; };
+const jenisPills = slip => jenisList(slip).map(k => `<span class="pill sal-jenis">${JENIS_GAJI[k].icon} ${JENIS_GAJI[k].label}</span>`).join('');
+function build(k) { const t = JENIS_GAJI[k].make(); t.sections.forEach(x => { x.jenis = k; }); return t; }
+// Tambahkan kerangka pekerjaan k ke tabel e (nama bagian bentrok → diberi akhiran)
+function mergeJenis(e, k) {
+  const t = build(k), short = { guru: 'MENGAJAR', reguler: 'KANTOR', parttime: 'PART TIME', freelance: 'FREELANCE' }[k];
+  t.sections.forEach(sec => {
+    let n = sec.nama;
+    if (e.sections.some(x => x.nama === n)) { n = `${sec.nama} ${short}`; let i = 2; while (e.sections.some(x => x.nama === n)) n = `${sec.nama} ${short} ${i++}`; }
+    t.items.filter(it => it.grup === sec.nama).forEach(it => { it.grup = n; });
+    sec.nama = n;
+  });
+  e.sections.push(...t.sections); e.items.push(...t.items);
+}
 const MODES = { simple: 'Nominal × Jumlah', bagi: 'Pakai % & potongan', potong: 'Potongan (−)' };
 
 // ---------- Rumus ----------
@@ -136,7 +152,6 @@ export function createSalary(box, { onMonth } = {}) {
     if (edit) return drawEdit();
     const slip = slipFor(month);
     const prevSlip = slip ? slipFor(shift(slip.bulan, -1)) : null;   // versi tabel sebelumnya (kalau pernah berubah)
-    const J = slip ? JENIS_GAJI[jenisOf(slip)] : null;
     // Riwayat 6 bulan terakhir (pakai tabel yang berlaku tiap bulan)
     const first = slips.length ? slips[slips.length - 1].bulan : null;
     const hist = [];
@@ -146,7 +161,7 @@ export function createSalary(box, { onMonth } = {}) {
 
     box.innerHTML = `
       <header class="sched-head">
-        <h2>💼 Gaji <span class="muted small">${BULAN(month)}</span>${J ? ` <span class="pill sal-jenis">${J.icon} ${J.label}</span>` : ''}</h2>
+        <h2>💼 Gaji <span class="muted small">${BULAN(month)}</span> ${slip ? jenisPills(slip) : ''}</h2>
         <div class="date-nav" data-edit>
           ${slip ? `<button class="btn btn-ghost btn-sm" data-act="copy">📋 Salin teks</button><button class="btn btn-sm" data-act="edit">✏️ Edit tabel</button>`
                  : ''}
@@ -161,10 +176,18 @@ export function createSalary(box, { onMonth } = {}) {
               <span class="sal-bar-v">${(h.total / 1e6).toFixed(1).replace('.', ',')}jt</span>
               <i style="height:${Math.max(4, h.total / max * 70)}px"></i>
               <small>${parse(h.bulan + '-01').toLocaleDateString('id-ID', { month: 'short' })}</small></button>`).join('')}</div></div>` : ''}`;
+    const picked = () => [...box.querySelectorAll('[data-tpl][aria-pressed=true]')].map(b => b.dataset.tpl);
     box.querySelectorAll('[data-tpl]').forEach(b => b.onclick = () => {
-      try { assertCanEdit(); } catch (e) { return toast(e.message, 'error'); }
-      startEdit(null, b.dataset.tpl);
+      b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
+      const n = picked().length, go = box.querySelector('[data-tplgo]');
+      go.disabled = !n;
+      go.textContent = n ? `🧮 Buat tabel gaji${n > 1 ? ` (${n} pekerjaan)` : ''}` : '🧮 Pilih minimal 1 pekerjaan';
     });
+    const go = box.querySelector('[data-tplgo]');
+    if (go) go.onclick = () => {
+      try { assertCanEdit(); } catch (e) { return toast(e.message, 'error'); }
+      startEdit(null, picked());
+    };
 
     box.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
       if (b.dataset.act === 'copy') return copyText(slip);
@@ -177,22 +200,23 @@ export function createSalary(box, { onMonth } = {}) {
 
   function pickTemplate() {
     return `
-      <p class="muted">Belum ada tabel gaji. Pilih template sesuai pekerjaanmu — cukup diisi <b>sekali</b>, tabelnya menetap untuk bulan-bulan berikutnya.</p>
+      <p class="muted">Belum ada tabel gaji. Pilih pekerjaanmu — <b>boleh lebih dari satu</b> (misal guru + freelance). Cukup diisi <b>sekali</b>, tabelnya menetap untuk bulan-bulan berikutnya.</p>
       <div class="sal-tpls">${Object.entries(JENIS_GAJI).map(([k, j]) => `
-        <button class="sal-tpl" data-tpl="${k}"><span class="sal-tpl-ic">${j.icon}</span><b>${j.label}</b><small class="muted">${j.desc}</small></button>`).join('')}
-      </div>`;
+        <button class="sal-tpl" data-tpl="${k}" aria-pressed="false"><span class="sal-tpl-chk">✓</span><span class="sal-tpl-ic">${j.icon}</span><b>${j.label}</b><small class="muted">${j.desc}</small></button>`).join('')}
+      </div>
+      <p class="sal-tpl-go"><button class="btn" data-tplgo disabled>🧮 Pilih minimal 1 pekerjaan</button></p>`;
   }
 
   // ---------- Tampilan tabel ----------
   function viewTable(slip, prev) {
-    const c = calcSlip(slip), col = colOf(slip);
+    const c = calcSlip(slip), multi = jenisList(slip).length > 1;
     const diff = prev ? c.bersih - Number(prev.total_bersih) : null;
     const neg = sec => sec.mode === 'potong' ? '−' : '';
     return `
-      ${c.secs.map(sec => `
+      ${c.secs.map(sec => { const col = colFor(sec, slip); return `
         <div class="sal-sec">
           <div class="sal-scroll"><table class="sal-table ${sec.mode}">
-            <thead><tr><th class="c-no">No</th><th class="c-nama">${esc(sec.nama)}</th><th>${col.ket}</th><th class="num">${col.price}</th>
+            <thead><tr><th class="c-no">No</th><th class="c-nama">${multi ? JENIS_GAJI[secJenis(sec, slip)].icon + ' ' : ''}${esc(sec.nama)}</th><th>${col.ket}</th><th class="num">${col.price}</th>
               ${sec.mode === 'bagi' ? '<th class="num">%</th><th class="num">Get</th>' : ''}<th class="num">${col.qty}</th>
               ${sec.mode === 'bagi' ? '<th class="num">Potongan</th><th class="num">Total Pot.</th>' : ''}<th class="num">Total</th></tr></thead>
             <tbody>${sec.rows.map((r, k) => `<tr>
@@ -204,7 +228,7 @@ export function createSalary(box, { onMonth } = {}) {
               <td class="num b ${sec.mode === 'potong' ? 'neg' : ''}">${neg(sec)}${rp(r.total)}</td></tr>`).join('') || `<tr><td colspan="10" class="muted">Belum ada baris.</td></tr>`}</tbody>
             <tfoot><tr><td colspan="${sec.mode === 'bagi' ? 9 : 5}" class="sal-subt">TOTAL ${esc(sec.nama)}</td><td class="num b ${sec.mode === 'potong' ? 'neg' : ''}">${neg(sec)}${rp(sec.total)}</td></tr></tfoot>
           </table></div>
-        </div>`).join('')}
+        </div>`; }).join('')}
       ${c.potPct || c.potLain || c.tambah || c.potTabel ? `
         <ol class="sal-flow sal-adj">
           ${c.potTabel ? `<li><span>Total pendapatan</span><b>${rp(c.pendapatan)}</b></li><li class="minus"><span>Total potongan</span><b>−${rp(c.potTabel)}</b></li>` : ''}
@@ -221,9 +245,13 @@ export function createSalary(box, { onMonth } = {}) {
   }
 
   // ---------- Mode edit (langsung di tabel) ----------
-  function startEdit(slip, tpl = 'guru') {
-    if (slip) { edit = JSON.parse(JSON.stringify(normalize(slip))); edit.jenis = jenisOf(slip); edit._base = slip.bulan; edit._new = false; }
-    else edit = { bulan: month, jenis: tpl, ...JENIS_GAJI[tpl].make(), potongan_pct: 0, potongan: [], tambahan: [], catatan: '', _base: month, _new: true };
+  function startEdit(slip, tpls = ['guru']) {
+    if (slip) { edit = JSON.parse(JSON.stringify(normalize(slip))); edit.jenis = jenisOf(slip); edit.sections.forEach(x => { x.jenis = secJenis(x, slip); }); edit._base = slip.bulan; edit._new = false; }
+    else {
+      const list = [].concat(tpls).filter(k => JENIS_GAJI[k]);
+      edit = { bulan: month, jenis: list[0] || 'guru', sections: [], items: [], potongan_pct: 0, potongan: [], tambahan: [], catatan: '', _base: month, _new: true };
+      (list.length ? list : ['guru']).forEach(k => mergeJenis(edit, k));
+    }
     edit.potongan = edit.potongan || []; edit.tambahan = edit.tambahan || [];
     edit._split = false;   // true = simpan sebagai versi baru mulai bulan ini
     draw();
@@ -232,11 +260,11 @@ export function createSalary(box, { onMonth } = {}) {
   function drawEdit() {
     const e = edit;
     const c = calcSlip(e);
-    const col = colOf(e), J = JENIS_GAJI[jenisOf(e)];
+    const have = jenisList(e);
     const older = !e._new && e._base < month;   // sedang melihat bulan setelah tabel dibuat
     box.innerHTML = `
       <header class="sched-head">
-        <h2>✏️ Tabel gaji <span class="pill sal-jenis">${J.icon} ${J.label}</span></h2>
+        <h2>✏️ Tabel gaji ${jenisPills(e)}</h2>
         <div class="date-nav">
           <button class="btn btn-ghost btn-sm" data-act="cancel">Batal</button>
           <button class="btn btn-sm" data-act="save">💾 Simpan</button>
@@ -246,12 +274,15 @@ export function createSalary(box, { onMonth } = {}) {
         ${older ? `<label class="sal-split"><input type="checkbox" data-split ${e._split ? 'checked' : ''}>
           <span>Perubahan ini <b>mulai ${BULAN(month)}</b> saja <small class="muted">(bulan sebelumnya tetap pakai tabel lama — cocok untuk naik gaji / ganti kelas)</small></span></label>`
           : `<p class="muted small">📌 Tabel ini menetap untuk bulan-bulan berikutnya sampai kamu ubah.</p>`}
-        <label class="sal-tplsel">Template <select data-tplsel>${Object.entries(JENIS_GAJI).map(([k, j]) =>
-          `<option value="${k}" ${k === jenisOf(e) ? 'selected' : ''}>${j.icon} ${j.label}</option>`).join('')}</select></label>
+        <label class="sal-tplsel"><select data-tpladd>
+          <option value="">＋ Tambah pekerjaan lain…</option>
+          ${Object.entries(JENIS_GAJI).map(([k, j]) => `<option value="${k}">${j.icon} ${j.label}${have.includes(k) ? ' (lagi)' : ''}</option>`).join('')}</select></label>
       </div>
-      ${c.secs.map((sec, si) => `
+      ${c.secs.map((sec, si) => { const col = colFor(sec, e), sj = secJenis(sec, e); return `
         <div class="sal-sec editing" data-si="${si}">
           <div class="sal-sec-head">
+            <select class="sal-sec-jenis" data-secjenis title="Bagian ini untuk pekerjaan apa">${Object.entries(JENIS_GAJI).map(([k, j]) =>
+              `<option value="${k}" ${k === sj ? 'selected' : ''}>${j.icon}</option>`).join('')}</select>
             <input class="sal-sec-name" data-sec="nama" value="${esc(sec.nama)}" maxlength="30" aria-label="Nama bagian">
             <div class="seg">${Object.entries(MODES).map(([k, l]) =>
               `<button type="button" data-mode="${k}" class="${sec.mode === k ? 'active' : ''}">${k === 'simple' ? `${col.price} × ${col.qty}` : l}</button>`).join('')}
@@ -266,8 +297,8 @@ export function createSalary(box, { onMonth } = {}) {
               const idx = e.items.indexOf(e.items.filter(i => i.grup === sec.nama)[k]);
               return `<tr data-i="${idx}">
                 <td class="c-no">${k + 1}</td>
-                <td class="c-nama"><input data-f="nama" value="${esc(r.nama)}" placeholder="${jenisOf(e) === 'guru' ? 'Nama murid / kelas' : col.nama}" ${jenisOf(e) === 'guru' ? 'list="sal-names"' : ''}></td>
-                <td class="c-jadwal"><input data-f="jadwal" value="${esc(r.jadwal || '')}" placeholder="${jenisOf(e) === 'guru' ? '24 [13.30-14.30]' : 'opsional'}"></td>
+                <td class="c-nama"><input data-f="nama" value="${esc(r.nama)}" placeholder="${sj === 'guru' ? 'Nama murid / kelas' : col.nama}" ${sj === 'guru' ? 'list="sal-names"' : ''}></td>
+                <td class="c-jadwal"><input data-f="jadwal" value="${esc(r.jadwal || '')}" placeholder="${sj === 'guru' ? '24 [13.30-14.30]' : 'opsional'}"></td>
                 <td class="num"><input data-f="price" inputmode="numeric" value="${r.price ? fmtInput(Number(r.price)) : ''}" placeholder="0"></td>
                 ${sec.mode === 'bagi' ? `<td class="num c-pct"><input data-f="pct" inputmode="decimal" value="${String(r.pct ?? 100).replace('.', ',')}"></td>
                   <td class="num calc" data-o="get">${rp(r.get)}</td>` : ''}
@@ -281,7 +312,7 @@ export function createSalary(box, { onMonth } = {}) {
                 <button type="button" class="link-btn" data-addrow>＋ Tambah baris</button><span>TOTAL ${esc(sec.nama)}</span></td>
               <td class="num b ${sec.mode === 'potong' ? 'neg' : ''}" data-sectotal>${sec.mode === 'potong' ? '−' : ''}${rp(sec.total)}</td><td></td></tr></tfoot>
           </table></div>
-        </div>`).join('')}
+        </div>`; }).join('')}
       <button type="button" class="btn btn-ghost btn-sm" data-act="addsec">＋ Tambah bagian</button>
 
       <details class="sal-extra" ${e.potongan.length || e.tambahan.length || Number(e.potongan_pct) ? 'open' : ''}>
@@ -334,20 +365,20 @@ export function createSalary(box, { onMonth } = {}) {
       if (a === 'save') return save();
       if (a === 'addsec') {
         let n = 'BAGIAN BARU', k = 2; while (e.sections.some(s => s.nama === n)) n = `BAGIAN BARU ${k++}`;
-        const md = jenisOf(e) === 'guru' ? 'bagi' : 'simple';
-        e.sections.push({ nama: n, mode: md });
+        const lastJ = secJenis(e.sections[e.sections.length - 1], e);
+        const md = lastJ === 'guru' ? 'bagi' : 'simple';
+        e.sections.push({ nama: n, mode: md, jenis: lastJ });
         e.items.push({ grup: n, nama: '', jadwal: '', price: 0, qty: md === 'bagi' ? 0 : 1, pct: md === 'bagi' ? 90 : 100, pot: 0 });
         drawEdit(); box.querySelector('.sal-sec:last-of-type .sal-sec-name')?.select(); return;
       }
       if (a === 'delete') return remove(b);
     });
     box.querySelector('[data-split]')?.addEventListener('change', ev => { e._split = ev.target.checked; });
-    box.querySelector('[data-tplsel]').onchange = ev => {
-      const k = ev.target.value;
-      const filled = e.items.some(i => String(i.nama).trim() && (Number(i.price) || Number(i.qty)));
-      if (filled && !confirm(`Ganti ke template "${JENIS_GAJI[k].label}"? Isi tabel sekarang akan diganti kerangka baru.`)) { ev.target.value = jenisOf(e); return; }
-      Object.assign(e, { jenis: k, ...JENIS_GAJI[k].make() });
-      drawEdit();
+    box.querySelector('[data-tpladd]').onchange = ev => {
+      const k = ev.target.value; if (!k) return;
+      mergeJenis(e, k); drawEdit();
+      toast(`${JENIS_GAJI[k].icon} Bagian ${JENIS_GAJI[k].label} ditambahkan — hapus bagian yang tidak perlu dengan 🗑️`);
+      box.querySelector('.sal-sec.editing:last-of-type')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
 
     box.querySelectorAll('.sal-sec.editing').forEach(wrap => {
@@ -359,6 +390,7 @@ export function createSalary(box, { onMonth } = {}) {
         sec.nama = nn; drawEdit();
       };
       wrap.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { sec.mode = b.dataset.mode; drawEdit(); });
+      wrap.querySelector('[data-secjenis]').onchange = ev => { sec.jenis = ev.target.value; drawEdit(); };
       wrap.querySelector('[data-delsec]').onclick = ev => {
         const b = ev.currentTarget;
         if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Yakin?'; b.classList.add('danger'); return; }
@@ -366,7 +398,7 @@ export function createSalary(box, { onMonth } = {}) {
       };
       wrap.querySelector('[data-addrow]').onclick = () => {
         const last = [...e.items].reverse().find(i => i.grup === sec.nama);
-        const row = { grup: sec.nama, nama: '', jadwal: '', price: 0, qty: jenisOf(e) === 'guru' ? 0 : 1, pct: last?.pct ?? (sec.mode === 'bagi' ? 90 : 100), pot: last?.pot ?? 0 };
+        const row = { grup: sec.nama, nama: '', jadwal: '', price: 0, qty: secJenis(sec, e) === 'guru' ? 0 : 1, pct: last?.pct ?? (sec.mode === 'bagi' ? 90 : 100), pot: last?.pot ?? 0 };
         const at = last ? e.items.indexOf(last) + 1 : e.items.length;
         e.items.splice(at, 0, row); drawEdit();
         wrap.ownerDocument.querySelector(`.sal-sec[data-si="${wrap.dataset.si}"] tbody tr:last-child [data-f=nama]`)?.focus();
@@ -389,7 +421,8 @@ export function createSalary(box, { onMonth } = {}) {
         // Nama cocok dengan jadwal rutin → isi kolom Schedule otomatis
         tr.querySelector('[data-f=nama]').onchange = ev => {
           const j = tr.querySelector('[data-f=jadwal]');
-          if (!j.value && jenisOf(e) === 'guru') { const v = jadwalOf(ev.target.value); if (v) { j.value = v; it.jadwal = v; } }
+          const sj = secJenis(e.sections.find(x => x.nama === it.grup), e);
+          if (!j.value && sj === 'guru') { const v = jadwalOf(ev.target.value); if (v) { j.value = v; it.jadwal = v; } }
         };
       });
     });
@@ -426,7 +459,7 @@ export function createSalary(box, { onMonth } = {}) {
     const c = calcSlip({ items, sections, potongan_pct: e.potongan_pct, potongan, tambahan });
     const bulan = e._new || e._split ? month : e._base;   // default: ubah tabel yang berlaku (menetap)
     const row = {
-      user_id: state.me.id, bulan, jenis: jenisOf(e), items, sections, potongan_pct: Number(e.potongan_pct) || 0, potongan, tambahan,
+      user_id: state.me.id, bulan, jenis: secJenis(sections[0], e), items, sections, potongan_pct: Number(e.potongan_pct) || 0, potongan, tambahan,
       total_kotor: c.kotor, total_bagian: c.subtotal, total_bersih: c.bersih, catatan: (e.catatan || '').trim() || null,
       updated_at: new Date().toISOString()
     };
