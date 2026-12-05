@@ -3,6 +3,7 @@ import { state, assertCanEdit } from '../state.js';
 import { toast, esc } from '../ui.js';
 import { sticker, celebrate, persona } from '../fx.js';
 import { createSchedule } from './todo-schedule.js';
+import { ensureRange, renderPanel, skipDate, resetRules, loadRules } from './todo-rutin.js';
 import { today, addDays, weekStart, relLabel, fmtLong, fmtShort, dayName, parse } from '../date.js';
 
 const PRI = {
@@ -12,7 +13,7 @@ const PRI = {
 };
 
 let cur = today();      // tanggal yang sedang dilihat (bertahan antar navigasi)
-let el, sched, items = [], overdue = [], week = [];
+let el, sched, rutin, items = [], overdue = [], week = [];
 
 export default {
   async render(root) {
@@ -58,6 +59,8 @@ export default {
       <div class="td-tools" id="td-tools" data-edit></div>
       <ul class="todo-list" id="td-list"></ul>
 
+      <div id="td-rutin"></div>
+
       <div id="td-grid"></div>`;
 
     el.querySelector('#td-prev').onclick = () => go(addDays(cur, -1));
@@ -72,6 +75,7 @@ export default {
       onChange: () => drawWeek()
     });
 
+    resetRules(); rutin = null;
     await load();
   }
 };
@@ -83,6 +87,10 @@ async function load() {
   const uid = state.viewing.id;
   const t = today();
   const ws = weekStart(cur);
+
+  // Rutinitas mingguan/bulanan → pastikan tugasnya sudah ada untuk minggu yang dilihat (+ hari ini)
+  try { await ensureRange(uid, ws, addDays(ws, 6), [t]); } catch (e) { console.warn(e); }
+  if (!el.isConnected) return;
 
   const [a, b, c] = await Promise.all([
     sb.from('todos').select('*').eq('user_id', uid).eq('tanggal', cur)
@@ -102,6 +110,10 @@ async function load() {
   overdue = b.data || [];
   week = c.data || [];
   draw();
+  await loadRules(uid);
+  if (!el.isConnected) return;
+  if (!rutin) rutin = renderPanel(el.querySelector('#td-rutin'), () => load());
+  else rutin.redraw();
 }
 
 // ---------- Tampilan ----------
@@ -142,7 +154,7 @@ function itemHtml(t) {
         aria-label="${t.done ? 'Tandai belum selesai' : 'Tandai selesai'}"><span>✓</span></button>
       <button class="todo-no ${t.urutan && !t.done ? 'set' : ''}" data-act="no" ${state.readOnly || t.done ? 'disabled' : ''}
         title="${t.done ? '' : t.urutan ? 'Urutan ke-' + t.urutan + ' — klik untuk ubah' : 'Beri nomor urutan'}">${t.urutan && !t.done ? t.urutan : '#'}</button>
-      <span class="todo-title">${esc(t.judul)}</span>
+      <span class="todo-title">${t.rutin_id ? '<span class="todo-rt" title="Dari rutinitas berulang">🔁</span>' : ''}${esc(t.judul)}</span>
       <button class="todo-pri" data-act="pri" ${state.readOnly ? 'disabled' : ''} title="Ganti prioritas">
         ${PRI[t.prioritas].icon} ${PRI[t.prioritas].label}</button>
       <div class="todo-actions" data-edit>
@@ -327,7 +339,8 @@ function remove(t) {
   setTimeout(async () => {
     if (undone) return;
     const { error } = await sb.from('todos').delete().eq('id', t.id);
-    if (error) { items.splice(idx, 0, t); syncWeek(t.tanggal); draw(); toast('Gagal menghapus: ' + error.message, 'error'); }
+    if (error) { items.splice(idx, 0, t); syncWeek(t.tanggal); draw(); toast('Gagal menghapus: ' + error.message, 'error'); return; }
+    if (t.rutin_id) skipDate(t.rutin_id, t.rutin_tgl || t.tanggal);   // jangan dibuat ulang otomatis
   }, 4100);
 }
 
