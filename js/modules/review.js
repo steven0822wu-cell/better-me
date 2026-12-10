@@ -86,7 +86,10 @@ function finOf(m) {
   rows.filter(t => t.tipe === 'out').forEach(t => byCat.set(t.category_id || '-', (byCat.get(t.category_id || '-') || 0) + +t.jumlah_idr));
   const incCat = new Map();
   rows.filter(t => t.tipe === 'in').forEach(t => incCat.set(t.category_id || '-', (incCat.get(t.category_id || '-') || 0) + +t.jumlah_idr));
-  return { rows, inc, out, net: inc - out, rate: inc ? (inc - out) / inc * 100 : null, byCat, incCat };
+  const all = D.tx.filter(t => t.tanggal.startsWith(m));
+  const inv = all.filter(t => t.tipe === 'invest').reduce((s, t) => s + +t.jumlah_idr, 0);
+  const tarik = all.filter(t => t.tipe === 'tarik').reduce((s, t) => s + +t.jumlah_idr, 0);
+  return { rows, inc, out, net: inc - out, rate: inc ? (inc - out) / inc * 100 : null, byCat, incCat, inv, tarik };
 }
 const kasAt = d => D.acc.reduce((s, a) => s + balanceOf(a, D.tx.filter(t => t.tanggal <= d)), 0);
 
@@ -170,7 +173,8 @@ function draw() {
   const score = [
     F.inc ? [F.rate >= 20, `Savings rate ${pctS(F.rate).replace('+', '')}`, F.rate >= 20 ? 'Menabung ≥ 20% dari pemasukan' : 'Target: tabung minimal 20% pemasukan'] : [null, 'Savings rate', 'Belum ada pemasukan tercatat'],
     buds.length ? [!over.length, over.length ? `${over.length} budget jebol` : 'Budget aman', over.length ? over.map(x => catName(x.b.category_id)).join(', ') : `${buds.length} kategori sesuai rencana`] : [null, 'Budget', 'Belum ada budget bulan ini'],
-    D.inv.length ? [I.beli > 0, I.beli > 0 ? 'Investasi rutin jalan' : 'Belum investasi bulan ini', I.beli > 0 ? `Beli ${fmt(I.beli)}` : 'Sisihkan sebagian untuk investasi'] : [null, 'Investasi', 'Belum ada aset investasi'],
+    D.inv.length || F.inv ? [I.beli > 0 || F.inv > 0, I.beli > 0 || F.inv > 0 ? 'Investasi rutin jalan' : 'Belum investasi bulan ini',
+      I.beli > 0 || F.inv > 0 ? [F.inv ? `Top up ${fmt(F.inv)}` : '', I.beli ? `beli aset ${fmt(I.beli)}` : ''].filter(Boolean).join(' · ') : 'Sisihkan sebagian untuk investasi'] : [null, 'Investasi', 'Belum ada aset investasi'],
     avgOut != null ? [F.out <= avgOut, F.out <= avgOut ? 'Pengeluaran terkendali' : 'Pengeluaran di atas rata-rata', `Rata-rata 3 bulan ${fmt(avgOut)}`] : [null, 'Pengeluaran', 'Butuh data 3 bulan sebelumnya'],
     [nwE >= nwS, nwE >= nwS ? 'Net worth naik' : 'Net worth turun', `${sfmt(nwE - nwS)} dari akhir bulan lalu`]
   ];
@@ -184,6 +188,7 @@ function draw() {
   cats.filter(c => c.prev && c.prev - c.now >= 100000 && pct(c.now, c.prev) <= -20).slice(0, 1)
     .forEach(c => hl.push(`📉 <b>${esc(catName(c.id))}</b> turun ${pctS(pct(c.now, c.prev)).replace('−', '')} (hemat ${fmt(c.prev - c.now)}).`));
   over.slice(0, 2).forEach(x => hl.push(`🚨 Budget <b>${esc(catName(x.b.category_id))}</b> terpakai ${Math.round(x.pct)}% (lebih ${fmt(x.used - +x.b.limit_idr)}).`));
+  if (F.inv || F.tarik) hl.push(`📈 ${F.inv ? `<b>${fmt(F.inv)}</b> dipindah ke investasi` : ''}${F.inv && F.tarik ? ', ' : ''}${F.tarik ? `${fmt(F.tarik)} ditarik dari investasi` : ''} — tidak dihitung sebagai pengeluaran/pemasukan.`);
   if (D.inv.length && (I.A.value || I.B.value)) hl.push(`${I.change >= 0 ? '🚀' : '🌧️'} Portofolio ${I.change >= 0 ? 'naik' : 'turun'} <b>${fmt(Math.abs(I.change))}</b> karena harga${I.ret != null ? ` (${pctS(I.ret)})` : ''}${I.net > 0 ? `, ditambah setoran ${fmt(I.net)}` : ''}.`);
 
   const top5 = F.rows.filter(t => t.tipe === 'out').sort((x, y) => +y.jumlah_idr - +x.jumlah_idr).slice(0, 5);
@@ -222,7 +227,7 @@ function draw() {
     <div class="grid fn-sum rv-tiles">
       ${tile('⬇️', 'Pemasukan', fmt(F.inc), delta(F.inc, P.inc), avgInc != null ? `rata-rata 3 bln ${fmt(avgInc)}` : '')}
       ${tile('⬆️', 'Pengeluaran', fmt(F.out), delta(F.out, P.out, true), avgOut != null ? `rata-rata 3 bln ${fmt(avgOut)}` : '')}
-      ${tile(F.net >= 0 ? '🪙' : '⚠️', 'Sisa (ditabung)', sfmt(F.net), '', F.inc ? `savings rate ${pctS(F.rate).replace('+', '')}` : '')}
+      ${tile(F.net >= 0 ? '🪙' : '⚠️', 'Sisa (ditabung)', sfmt(F.net), '', [F.inc ? `savings rate ${pctS(F.rate).replace('+', '')}` : '', F.inv ? `📈 ${fmt(F.inv)} ke investasi` : '', F.tarik ? `ditarik ${fmt(F.tarik)}` : ''].filter(Boolean).join(' · '))}
       ${tile('🏦', 'Total saldo akun', fmt(kasE), delta(kasE, kasS), `awal bulan ${fmt(kasS)}`)}
     </div>
 

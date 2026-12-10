@@ -1279,3 +1279,9 @@ li.done > .md-box { background: var(--primary); border-color: var(--primary); }
   .rv-month { min-width: 0; }
 }
 .rv-cols:has(> :only-child) { grid-template-columns: 1fr; }
+.amt-invest, .amt-tarik { color: var(--primary); }
+.tf-invdir { margin-top: -4px; }
+.tf-invnote { margin: -4px 0 0; }
+.fn-legacy { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 12px 14px; margin: 0 0 12px; border-radius: var(--radius);
+  border: 1px dashed var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--surface)); font-size: .92rem; }
+.fn-legacy .btn { margin-left: auto; }

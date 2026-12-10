@@ -21,20 +21,21 @@ const BULAN = m => parse(m + '-01').toLocaleDateString('id-ID', { month: 'long',
 const shiftMonth = (m, n) => { const d = parse(m + '-01'); d.setMonth(d.getMonth() + n); return ymd(d).slice(0, 7); };
 
 let el, salary, month = today().slice(0, 7);
-let accounts = [], cats = [], txns = [], budgets = [];
+let accounts = [], cats = [], txns = [], budgets = [], invs = [];
 let filter = { tipe: 'all', q: '', cat: null };
 
 const fmt = n => money(n, state.me?.currency_view);
 const catOf = id => cats.find(c => c.id === id);
 const accOf = id => accounts.find(a => a.id === id);
+const invOf = id => id ? invs.find(a => a.id === id) : null;
 
 // ---------- Hitungan ----------
 export function balanceOf(acc, list) {
   let b = Number(acc.saldo_awal) || 0;
   for (const t of list) {
     const v = Number(t.jumlah_idr);
-    if (t.tipe === 'in' && t.account_id === acc.id) b += v;
-    else if (t.tipe === 'out' && t.account_id === acc.id) b -= v;
+    if ((t.tipe === 'in' || t.tipe === 'tarik') && t.account_id === acc.id) b += v;
+    else if ((t.tipe === 'out' || t.tipe === 'invest') && t.account_id === acc.id) b -= v;
     else if (t.tipe === 'transfer') {
       if (t.account_id === acc.id) b -= v;
       if (t.ke_account_id === acc.id) b += v;
@@ -43,14 +44,18 @@ export function balanceOf(acc, list) {
   return b;
 }
 
+// Pemasukan/pengeluaran murni. Top up / tarik investasi dihitung terpisah (bukan pengeluaran/pemasukan).
 export function monthTotals(list, m) {
-  let inc = 0, out = 0;
+  let inc = 0, out = 0, inv = 0, tarik = 0;
   for (const t of list) {
     if (!t.tanggal.startsWith(m)) continue;
-    if (t.tipe === 'in') inc += Number(t.jumlah_idr);
-    if (t.tipe === 'out') out += Number(t.jumlah_idr);
+    const v = Number(t.jumlah_idr);
+    if (t.tipe === 'in') inc += v;
+    else if (t.tipe === 'out') out += v;
+    else if (t.tipe === 'invest') inv += v;
+    else if (t.tipe === 'tarik') tarik += v;
   }
-  return { inc, out, net: inc - out };
+  return { inc, out, net: inc - out, inv, tarik, invNet: inv - tarik };
 }
 
 // "50k", "1,5jt", "1.250.000" → angka
@@ -102,15 +107,16 @@ export default {
 
 async function load() {
   const uid = state.viewing.id;
-  const [a, c, t, b] = await Promise.all([
+  const [a, c, t, b, iv] = await Promise.all([
     sb.from('accounts').select('*').eq('user_id', uid).order('created_at'),
     sb.from('fin_categories').select('*').eq('user_id', uid).order('created_at'),
     fetchAll(() => sb.from('transactions').select('*').eq('user_id', uid).order('tanggal', { ascending: false }).order('created_at', { ascending: false })),
-    sb.from('budgets').select('*').eq('user_id', uid)
+    sb.from('budgets').select('*').eq('user_id', uid),
+    sb.from('investments').select('id,nama,jenis,platform').eq('user_id', uid).order('created_at')
   ]);
   if (!el.isConnected) return;   // halaman sudah ditinggal
   if (a.error) return toast('Gagal memuat finance: ' + a.error.message, 'error');
-  accounts = a.data; cats = c.data || []; txns = t.data || []; budgets = b.data || [];
+  accounts = a.data; cats = c.data || []; txns = t.data || []; budgets = b.data || []; invs = iv.data || [];
   txns.sort((x, y) => y.tanggal.localeCompare(x.tanggal) || String(y.created_at).localeCompare(String(x.created_at)));
 
   // Kategori bawaan saat pertama kali dibuka
@@ -140,7 +146,8 @@ function drawSummary() {
     ['⬇️', 'Pemasukan', fmt(cur.inc), 'in'],
     ['⬆️', 'Pengeluaran', fmt(cur.out), 'out',
       diff === null ? '' : `<small class="delta ${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '▲' : '▼'} ${Math.abs(diff)}% vs ${BULAN(shiftMonth(month, -1)).split(' ')[0]}</small>`],
-    ['📊', 'Selisih bulan ini', (cur.net >= 0 ? '+' : '−') + fmt(Math.abs(cur.net)), cur.net >= 0 ? 'in' : 'out']
+    ['📊', 'Selisih bulan ini', (cur.net >= 0 ? '+' : '−') + fmt(Math.abs(cur.net)), cur.net >= 0 ? 'in' : 'out',
+      cur.inv || cur.tarik ? `<small class="muted">📈 ${cur.inv ? `ke investasi ${fmt(cur.inv)}` : ''}${cur.inv && cur.tarik ? ' · ' : ''}${cur.tarik ? `ditarik ${fmt(cur.tarik)}` : ''}</small>` : '']
   ];
   el.querySelector('#fn-sum').innerHTML = tiles.map(([i, l, v, cls, extra], k) => `
     <div class="card tile" style="--i:${k}"><span class="tile-icon">${i}</span><span class="tile-label">${l}</span>
@@ -224,12 +231,14 @@ function drawBudget() {
 function drawList() {
   const box = el.querySelector('#fn-list');
   let list = txns.filter(t => t.tanggal.startsWith(month));
-  if (filter.tipe !== 'all') list = list.filter(t => t.tipe === filter.tipe);
+  if (filter.tipe === 'inv') list = list.filter(t => t.tipe === 'invest' || t.tipe === 'tarik');
+  else if (filter.tipe !== 'all') list = list.filter(t => t.tipe === filter.tipe);
   if (filter.cat) list = list.filter(t => (t.category_id || 'none') === filter.cat && t.tipe === 'out');
   if (filter.q) {
     const q = filter.q.toLowerCase();
     list = list.filter(t => (t.catatan || '').toLowerCase().includes(q) || (catOf(t.category_id)?.nama || '').toLowerCase().includes(q)
-      || (accOf(t.account_id)?.nama || '').toLowerCase().includes(q));
+      || (accOf(t.account_id)?.nama || '').toLowerCase().includes(q) || (invOf(t.investment_id)?.nama || '').toLowerCase().includes(q)
+      || ((t.tipe === 'invest' || t.tipe === 'tarik') && 'investasi'.includes(q)));
   }
   const byDay = new Map();
   list.forEach(t => { if (!byDay.has(t.tanggal)) byDay.set(t.tanggal, []); byDay.get(t.tanggal).push(t); });
@@ -238,11 +247,12 @@ function drawList() {
     <header class="sched-head fn-list-head">
       <h2>📒 Transaksi <span class="muted small">${list.length}</span></h2>
       <div class="fn-filters">
-        <div class="seg">${[['all', 'Semua'], ['out', 'Keluar'], ['in', 'Masuk'], ['transfer', 'Transfer']].map(([k, l]) =>
+        <div class="seg">${[['all', 'Semua'], ['out', 'Keluar'], ['in', 'Masuk'], ['transfer', 'Transfer'], ['inv', 'Investasi']].map(([k, l]) =>
           `<button class="${filter.tipe === k ? 'active' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
         <input type="search" placeholder="🔍 Cari…" value="${esc(filter.q)}" data-allow-ro class="fn-search">
       </div>
     </header>
+    ${legacyBanner()}
     ${filter.cat ? `<p class="muted small">Filter kategori: <b>${esc(catOf(filter.cat)?.nama || 'Tanpa kategori')}</b> · <button class="link-btn" data-clear>hapus</button></p>` : ''}
     ${byDay.size ? [...byDay].map(([d, ts]) => {
       const net = ts.reduce((s, t) => s + (t.tipe === 'in' ? 1 : t.tipe === 'out' ? -1 : 0) * Number(t.jumlah_idr), 0);
@@ -254,6 +264,7 @@ function drawList() {
     }).join('') : `<div class="empty"><div class="empty-icon">🪙</div><p class="muted">${txns.length ? 'Tidak ada transaksi yang cocok.' : state.readOnly ? 'Belum ada transaksi.' : 'Belum ada transaksi. Tekan ＋ Transaksi untuk mulai mencatat.'}</p></div>`}`;
 
   box.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filter.tipe = b.dataset.f; drawList(); });
+  box.querySelector('[data-convert]')?.addEventListener('click', convertLegacy);
   const s = box.querySelector('.fn-search');
   s.oninput = () => { filter.q = s.value; const pos = s.selectionStart; drawList(); const n = el.querySelector('.fn-search'); n.focus(); n.setSelectionRange(pos, pos); };
   box.querySelector('[data-clear]')?.addEventListener('click', () => { filter.cat = null; drawCategories(); drawList(); });
@@ -263,12 +274,34 @@ function drawList() {
   });
 }
 
+// Transaksi lama: "pengeluaran" dengan kategori bernama investasi → tawarkan ubah jadi tipe Investasi
+const legacyInv = () => txns.filter(t => t.tipe === 'out' && /invest/i.test(catOf(t.category_id)?.nama || ''));
+function legacyBanner() {
+  if (state.readOnly) return '';
+  const l = legacyInv(); if (!l.length) return '';
+  const names = [...new Set(l.map(t => catOf(t.category_id)?.nama))].join('", "');
+  return `<div class="fn-legacy">📈 Ada <b>${l.length} transaksi</b> di kategori "<b>${esc(names)}</b>" (total ${fmt(l.reduce((s, t) => s + Number(t.jumlah_idr), 0))}) yang masih terhitung <b>pengeluaran</b>.
+    <button class="btn btn-sm" data-convert>Ubah jadi Investasi</button></div>`;
+}
+async function convertLegacy(e) {
+  try { assertCanEdit(); } catch (err) { return toast(err.message, 'error'); }
+  const l = legacyInv(), btn = e.currentTarget; btn.disabled = true;
+  const { error } = await sb.from('transactions').update({ tipe: 'invest', category_id: null }).in('id', l.map(t => t.id));
+  btn.disabled = false;
+  if (error) return toast('Gagal: ' + (/tipe_check/i.test(error.message) ? 'jalankan dulu 17_transaksi_investasi.sql di Supabase' : error.message), 'error');
+  l.forEach(t => { t.tipe = 'invest'; t.category_id = null; });
+  draw(); toast(`${l.length} transaksi dipindah ke 📈 Investasi — tidak lagi dihitung pengeluaran`);
+}
+
 function txnRow(t) {
   const c = catOf(t.category_id), a = accOf(t.account_id), to = accOf(t.ke_account_id);
-  const icon = t.tipe === 'transfer' ? '🔄' : c?.icon || '❔';
-  const title = t.tipe === 'transfer' ? 'Transfer' : c?.nama || 'Tanpa kategori';
-  const sub = t.tipe === 'transfer' ? `${esc(a?.nama || '?')} → ${esc(to?.nama || '?')}` : esc(a?.nama || '');
-  const sign = t.tipe === 'in' ? '+' : t.tipe === 'out' ? '−' : '';
+  const iv = invOf(t.investment_id), isInv = t.tipe === 'invest' || t.tipe === 'tarik';
+  const icon = t.tipe === 'transfer' ? '🔄' : isInv ? '📈' : c?.icon || '❔';
+  const title = t.tipe === 'transfer' ? 'Transfer' : t.tipe === 'invest' ? 'Top up investasi' : t.tipe === 'tarik' ? 'Tarik dari investasi' : c?.nama || 'Tanpa kategori';
+  const sub = t.tipe === 'transfer' ? `${esc(a?.nama || '?')} → ${esc(to?.nama || '?')}`
+    : t.tipe === 'invest' ? `${esc(a?.nama || '?')} → ${esc(iv?.nama || 'investasi')}`
+    : t.tipe === 'tarik' ? `${esc(iv?.nama || 'investasi')} → ${esc(a?.nama || '?')}` : esc(a?.nama || '');
+  const sign = t.tipe === 'in' || t.tipe === 'tarik' ? '+' : t.tipe === 'out' || t.tipe === 'invest' ? '−' : '';
   return `
     <button class="txn" data-tid="${t.id}" ${state.readOnly ? 'tabindex="-1"' : ''}>
       <span class="txn-ic">${esc(icon)}</span>
@@ -296,6 +329,11 @@ function openTxn(t = null) {
         <button type="button" data-t="out">⬆️ Pengeluaran</button>
         <button type="button" data-t="in">⬇️ Pemasukan</button>
         <button type="button" data-t="transfer">🔄 Transfer</button>
+        <button type="button" data-t="inv">📈 Investasi</button>
+      </div>
+      <div class="seg seg-full tf-invdir" id="tf-invdir" hidden>
+        <button type="button" data-d="invest">↗️ Top up ke investasi</button>
+        <button type="button" data-d="tarik">↙️ Tarik / cairkan</button>
       </div>
       <label class="amt-field"><span>Jumlah</span>
         <div class="amt-input"><span>Rp</span><input name="jumlah" inputmode="decimal" required placeholder="0"
@@ -306,8 +344,11 @@ function openTxn(t = null) {
       <div class="row">
         <label id="tf-from-l"><span id="tf-from-t">Akun</span><select name="akun">${accOpts(t?.account_id || lastAcc)}</select></label>
         <label id="tf-to-l"><span>Ke akun</span><select name="ke">${accOpts(t?.ke_account_id || active.find(a => a.id !== (t?.account_id || lastAcc))?.id)}</select></label>
+        <label id="tf-inv-l" hidden><span>Aset <small class="muted">(opsional)</small></span><select name="inv">
+          <option value="">— Tidak spesifik —</option>${invs.map(x => `<option value="${x.id}" ${x.id === t?.investment_id ? 'selected' : ''}>${esc(x.nama)}${x.platform ? ' · ' + esc(x.platform) : ''}</option>`).join('')}</select></label>
         <label>Tanggal<input type="date" name="tanggal" required value="${t?.tanggal || today()}"></label>
       </div>
+      <p class="muted small tf-invnote" id="tf-invnote" hidden>📈 Tidak dihitung sebagai pengeluaran/pemasukan — saldo akun tetap berkurang/bertambah. Pembelian koin/saham-nya tetap dicatat di halaman Invest.</p>
       <label><span>Catatan <small class="muted">(opsional)</small></span><input name="catatan" maxlength="120" placeholder="Contoh: Makan siang bareng tim" value="${esc(t?.catatan || '')}"></label>
       <div class="form-actions">
         <button class="btn" type="submit">💾 Simpan</button>
@@ -319,12 +360,17 @@ function openTxn(t = null) {
   const f = m.body.querySelector('form');
   const amt = f.jumlah, prev = f.querySelector('#tf-prev');
 
+  const isInv = () => tipe === 'invest' || tipe === 'tarik';
   const renderTipe = () => {
-    f.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('active', b.dataset.t === tipe));
+    f.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('active', b.dataset.t === tipe || (b.dataset.t === 'inv' && isInv())));
+    f.querySelectorAll('[data-d]').forEach(b => b.classList.toggle('active', b.dataset.d === tipe));
+    f.querySelector('#tf-invdir').hidden = !isInv();
+    f.querySelector('#tf-inv-l').hidden = !isInv();
+    f.querySelector('#tf-invnote').hidden = !isInv();
     f.querySelector('#tf-to-l').hidden = tipe !== 'transfer';
-    f.querySelector('#tf-from-t').textContent = tipe === 'transfer' ? 'Dari akun' : 'Akun';
+    f.querySelector('#tf-from-t').textContent = tipe === 'transfer' ? 'Dari akun' : tipe === 'invest' ? 'Dari akun' : tipe === 'tarik' ? 'Masuk ke akun' : 'Akun';
     const box = f.querySelector('#tf-cat');
-    if (tipe === 'transfer') { box.innerHTML = ''; return; }
+    if (tipe === 'transfer' || isInv()) { box.innerHTML = ''; return; }
     const list = cats.filter(c => c.tipe === tipe);
     if (!list.some(c => c.id === catId)) catId = null;
     box.innerHTML = `
@@ -333,7 +379,8 @@ function openTxn(t = null) {
     box.querySelectorAll('[name=cat]').forEach(r => r.onchange = () => catId = r.value);
     box.querySelector('[data-act=cats]').onclick = () => openCategories(tipe, () => renderTipe());
   };
-  f.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tipe = b.dataset.t; renderTipe(); });
+  f.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tipe = b.dataset.t === 'inv' ? (isInv() ? tipe : 'invest') : b.dataset.t; renderTipe(); });
+  f.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { tipe = b.dataset.d; renderTipe(); });
   renderTipe();
 
   amt.oninput = () => {
@@ -351,18 +398,19 @@ function openTxn(t = null) {
   const save = async again => {
     const jumlah = parseAmount(amt.value);
     if (!jumlah) return toast('Isi jumlah yang valid', 'error');
-    if (tipe !== 'transfer' && !catId) return toast('Pilih kategori', 'error');
+    if (tipe !== 'transfer' && !isInv() && !catId) return toast('Pilih kategori', 'error');
     if (tipe === 'transfer' && f.akun.value === f.ke.value) return toast('Akun asal & tujuan harus berbeda', 'error');
     const row = {
       tipe, jumlah_idr: jumlah, tanggal: f.tanggal.value, account_id: f.akun.value,
       ke_account_id: tipe === 'transfer' ? f.ke.value : null,
-      category_id: tipe === 'transfer' ? null : catId,
+      category_id: tipe === 'transfer' || isInv() ? null : catId,
       catatan: f.catatan.value.trim() || null
     };
+    if (isInv() || t?.investment_id) row.investment_id = isInv() ? f.inv.value || null : null;
     const q = t ? sb.from('transactions').update(row).eq('id', t.id).select().single()
                 : sb.from('transactions').insert(row).select().single();
     const { data, error } = await q;
-    if (error) return toast('Gagal menyimpan: ' + error.message, 'error');
+    if (error) return toast('Gagal menyimpan: ' + (/tipe_check|investment_id/i.test(error.message) ? 'jalankan dulu 17_transaksi_investasi.sql di Supabase' : error.message), 'error');
     if (t) Object.assign(t, data); else txns.unshift(data);
     txns.sort((a, b) => b.tanggal.localeCompare(a.tanggal) || String(b.created_at).localeCompare(String(a.created_at)));
     if (row.tanggal.slice(0, 7) !== month) month = row.tanggal.slice(0, 7);
@@ -373,7 +421,7 @@ function openTxn(t = null) {
       amt.focus();
     } else {
       m.close();
-      if (!t) toast(`${tipe === 'in' ? 'Pemasukan' : tipe === 'out' ? 'Pengeluaran' : 'Transfer'} ${fmt(jumlah)} tersimpan`);
+      if (!t) toast(`${{ in: 'Pemasukan', out: 'Pengeluaran', transfer: 'Transfer', invest: 'Top up investasi', tarik: 'Penarikan investasi' }[tipe]} ${fmt(jumlah)} tersimpan`);
     }
   };
   f.onsubmit = e => { e.preventDefault(); save(false); };
