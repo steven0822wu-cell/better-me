@@ -11,7 +11,8 @@ export const TIPE = {
   checklist:{ icon: '☑️', label: 'Checklist' },
   belajar:  { icon: '📚', label: 'Hasil belajar' },
   harian:   { icon: '📔', label: 'Jurnal harian' },
-  mingguan: { icon: '🗓️', label: 'Jurnal mingguan' }
+  mingguan: { icon: '🗓️', label: 'Jurnal mingguan' },
+  review:   { icon: '📊', label: 'Review bulanan' }
 };
 const MOOD = ['😞', '😕', '😐', '🙂', '😄'];
 const MOOD_LBL = ['Berat', 'Kurang', 'Biasa', 'Baik', 'Luar biasa'];
@@ -286,7 +287,7 @@ function openEditor(n) {
   const render = () => {
     m.body.innerHTML = `
       <form class="nt-form" autocomplete="off">
-        <div class="nt-types">${Object.entries(TIPE).map(([k, t]) => `
+        <div class="nt-types">${Object.entries(TIPE).filter(([k]) => k !== 'review' || v.tipe === 'review').map(([k, t]) => `
           <label class="chip"><input type="radio" name="tipe" value="${k}" ${v.tipe === k ? 'checked' : ''}><span>${t.icon} ${t.label}</span></label>`).join('')}</div>
         <div class="row">
           <label class="grow">Judul <small class="muted">${isJournal(v.tipe) ? '(opsional)' : ''}</small>

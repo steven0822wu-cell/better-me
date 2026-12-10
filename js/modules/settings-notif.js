@@ -25,7 +25,7 @@ const GROUPS = [
   ['Keuangan', [
     ['budget', '⚡ Budget menipis / terlewati', 'Saat pemakaian 80% dan saat lewat batas'],
     ['lupa_catat', '🧾 Lupa catat keuangan', 'Kalau seharian belum ada transaksi'],
-    ['rekap', '📊 Rekap bulanan', 'Tanggal 1 tiap bulan'],
+    ['rekap', '📊 Review bulanan siap', 'Tanggal 1 — ringkasan bulan lalu, buka halaman Review'],
     ['invest', '📈 Update harga investasi', 'Tiap Minggu, kalau harga belum diupdate > 7 hari']]],
   ['Target', [
     ['target', '🎯 Deadline target', 'H-7, H-1 dan hari H']]]

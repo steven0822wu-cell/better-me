@@ -4,6 +4,7 @@ import { toast, esc, modal } from '../ui.js';
 import { sticker, celebrate, persona } from '../fx.js';
 import { fetchAll } from '../db.js';
 import { money, getUsdIdr, getCryptoPrices, searchCoins } from '../currency.js';
+import { saveSnapshot } from './snapshot.js';
 import { today, fmtShort, relLabel } from '../date.js';
 import { parseAmount, fmtInput } from './finance.js';
 
@@ -143,6 +144,8 @@ function draw() {
   el.querySelector('#iv-title').textContent = state.readOnly ? `Portofolio ${state.viewing.display_name}` : 'Portofolio';
   const rows = assets.map(a => ({ a, p: posOf(a) }));
   drawSummary(rows); drawAlloc(rows); drawTop(rows); drawList(rows);
+  const needLive = assets.some(a => a.jenis === 'crypto' && a.symbol);
+  if (!needLive || liveAt) saveSnapshot(rows).catch(() => {});
 }
 
 function drawSummary(rows) {

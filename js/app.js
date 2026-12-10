@@ -13,6 +13,7 @@ import gym from './modules/gym.js';
 import finance from './modules/finance.js';
 import invest from './modules/invest.js';
 import notes from './modules/notes.js';
+import review from './modules/review.js';
 import target from './modules/target.js';
 import { placeholder } from './modules/placeholder.js';
 
@@ -27,11 +28,12 @@ export const NAV = [
   { route: 'invest',   icon: '📈', label: 'Invest' },
   { route: 'target',   icon: '🎯', label: 'Target' },
   { route: 'notes', icon: '📓', label: 'Note & Journal', short: 'Jurnal' },
+  { route: 'review', icon: '📊', label: 'Review' },
   { route: 'settings', icon: '⚙️', label: 'Setting' }
 ];
 
 // Modul yang sudah jadi; sisanya placeholder sampai fasenya
-const MODULES = { home, settings, todo, habit, gym, finance, invest, notes, target };
+const MODULES = { home, settings, todo, habit, gym, finance, invest, notes, review, target };
 
 const $ = s => document.querySelector(s);
 
