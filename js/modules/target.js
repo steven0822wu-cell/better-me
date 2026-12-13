@@ -106,6 +106,15 @@ function prog(t) {
   return { cur, target, pct, pace };
 }
 
+// Progres semua target untuk halaman lain (Review) — pakai sumber data yang sama dengan halaman Target
+export async function targetsProgress(uid, list) {
+  const keepT = targets, keepS = src;
+  targets = list;
+  try { await loadSources(uid); return list.map(t => ({ t, ...prog(t) })); }
+  finally { targets = keepT; src = keepS; }
+}
+export const targetKat = t => katOf(t);
+
 // ---------- Halaman ----------
 export default {
   async render(root) {

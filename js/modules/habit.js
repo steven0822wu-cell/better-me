@@ -106,9 +106,7 @@ export default {
 
       <div class="habit-grid" id="hb-list"></div>
 
-      <section class="card sl-stats" id="hb-sleep-stats"></section>
-
-      <section class="card heat-card" id="hb-heat"></section>`;
+      <section class="card sl-stats" id="hb-sleep-stats"></section>`;
 
     el.querySelector('#hb-prev').onclick = () => go(addDays(cur, -1));
     el.querySelector('#hb-next').onclick = () => go(addDays(cur, 1));
@@ -152,7 +150,6 @@ function draw() {
   el.querySelector('#hb-today').hidden = cur === today();
   drawSummary();
   drawList();
-  drawHeat();
 }
 
 function drawSummary() {
@@ -227,59 +224,6 @@ function drawList() {
   }).join('');
 }
 
-function drawHeat() {
-  const WEEKS = innerWidth < 700 ? 13 : 20;
-  const t = today();
-  const start = addDays(weekStart(t), -7 * (WEEKS - 1));
-  const active = habits.filter(h => h.aktif);
-  const box = el.querySelector('#hb-heat');
-  if (!habits.length) { box.innerHTML = ''; return; }
-
-  let totalDone = 0, perfect = 0;
-  const cells = [];
-  for (let w = 0; w < WEEKS; w++) {
-    for (let d = 0; d < 7; d++) {
-      const day = addDays(start, w * 7 + d);
-      if (day > t) { cells.push('<i class="hm-cell future"></i>'); continue; }
-      const eligible = active.filter(h => h.created_at.slice(0, 10) <= day);
-      const due = dueOn(logs, eligible, day);
-      const n = due.filter(h => isDone(logs, h, day)).length;
-      totalDone += n;
-      const ratio = due.length ? n / due.length : 0;
-      if (due.length && ratio === 1) perfect++;
-      const lvl = !n ? 0 : ratio < .34 ? 1 : ratio < .67 ? 2 : ratio < 1 ? 3 : 4;
-      cells.push(`<i class="hm-cell l${lvl} ${day === t ? 'today' : ''}" title="${fmtShort(day)}: ${n}/${due.length} habit"></i>`);
-    }
-  }
-  const months = [];
-  let lastLabel = -9;
-  for (let w = 0; w < WEEKS; w++) {
-    const d = parse(addDays(start, w * 7));
-    const prev = w ? parse(addDays(start, (w - 1) * 7)) : null;
-    if ((!prev || prev.getMonth() !== d.getMonth()) && w - lastLabel >= 3) {
-      months.push(`<span style="grid-column:${w + 1}">${d.toLocaleDateString('id-ID', { month: 'short' })}</span>`);
-      lastLabel = w;
-    }
-  }
-
-  box.innerHTML = `
-    <header class="sched-head">
-      <h2>📊 Konsistensi <span class="muted small">${WEEKS} minggu terakhir</span></h2>
-    </header>
-    <div class="hm-wrap">
-      <div class="hm-days"><span>Sen</span><span></span><span>Rab</span><span></span><span>Jum</span><span></span><span>Min</span></div>
-      <div>
-        <div class="hm-months" style="--w:${WEEKS}">${months.join('')}</div>
-        <div class="heatmap" style="--w:${WEEKS}">${cells.join('')}</div>
-      </div>
-    </div>
-    <div class="hm-foot">
-      <span class="muted small">✅ ${totalDone} check-in · 🌟 ${perfect} hari sempurna</span>
-      <span class="hm-legend muted small">Sedikit <i class="hm-cell l0"></i><i class="hm-cell l1"></i><i class="hm-cell l2"></i><i class="hm-cell l3"></i><i class="hm-cell l4"></i> Penuh</span>
-    </div>`;
-}
-
-// ---------- Aksi ----------
 async function onListClick(e) {
   const b = e.target.closest('[data-act]');
   if (!b) return;

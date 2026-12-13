@@ -9,6 +9,7 @@ import { today, addDays, parse } from '../date.js';
 import { balanceOf } from './finance.js';
 import { position, JENIS } from './invest.js';
 import { saveSnapshot } from './snapshot.js';
+import { loadLife, lifeHtml, lifeScore, lifeHighlights } from './review-life.js';
 
 const BULAN_N = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const BULAN = m => `${BULAN_N[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
@@ -48,6 +49,7 @@ function go(m) { if (m > today().slice(0, 7)) return; month = m; draw(); loadNot
 // ---------- Ambil data (sekali), hitung per bulan di memori ----------
 async function load() {
   const uid = state.viewing.id;
+  const lifeP = loadLife(uid).catch(e => { console.warn(e); return null; });
   const [acc, cat, tx, bud, inv, it, ip, snap, rate] = await Promise.all([
     sb.from('accounts').select('*').eq('user_id', uid),
     sb.from('fin_categories').select('*').eq('user_id', uid),
@@ -65,6 +67,8 @@ async function load() {
   const group = rows => { const m = new Map(); (rows || []).forEach(x => { if (!m.has(x.investment_id)) m.set(x.investment_id, []); m.get(x.investment_id).push(x); }); return m; };
   D = { acc: acc.data || [], cat: cat.data || [], tx: tx.data || [], bud: bud.data || [], inv: inv.data || [],
     it: group(it.data), ip: group(ip.data), snaps: snap.error ? [] : snap.data || [], snapErr: snap.error, rate, live: {} };
+  D.L = await lifeP;
+  if (!el.isConnected) return;
   // Harga crypto live untuk nilai "sekarang"
   const ids = [...new Set(D.inv.filter(a => a.jenis === 'crypto' && a.symbol).map(a => a.symbol))];
   if (ids.length) { try { D.live = await getCryptoPrices(ids); } catch { D.live = {}; } }
@@ -178,6 +182,7 @@ function draw() {
     avgOut != null ? [F.out <= avgOut, F.out <= avgOut ? 'Pengeluaran terkendali' : 'Pengeluaran di atas rata-rata', `Rata-rata 3 bulan ${fmt(avgOut)}`] : [null, 'Pengeluaran', 'Butuh data 3 bulan sebelumnya'],
     [nwE >= nwS, nwE >= nwS ? 'Net worth naik' : 'Net worth turun', `${sfmt(nwE - nwS)} dari akhir bulan lalu`]
   ];
+  if (D.L) score.push(...lifeScore(D.L, month));
   const scored = score.filter(s => s[0] !== null), okN = scored.filter(s => s[0]).length;
 
   // Sorotan otomatis
@@ -190,6 +195,25 @@ function draw() {
   over.slice(0, 2).forEach(x => hl.push(`🚨 Budget <b>${esc(catName(x.b.category_id))}</b> terpakai ${Math.round(x.pct)}% (lebih ${fmt(x.used - +x.b.limit_idr)}).`));
   if (F.inv || F.tarik) hl.push(`📈 ${F.inv ? `<b>${fmt(F.inv)}</b> dipindah ke investasi` : ''}${F.inv && F.tarik ? ', ' : ''}${F.tarik ? `${fmt(F.tarik)} ditarik dari investasi` : ''} — tidak dihitung sebagai pengeluaran/pemasukan.`);
   if (D.inv.length && (I.A.value || I.B.value)) hl.push(`${I.change >= 0 ? '🚀' : '🌧️'} Portofolio ${I.change >= 0 ? 'naik' : 'turun'} <b>${fmt(Math.abs(I.change))}</b> karena harga${I.ret != null ? ` (${pctS(I.ret)})` : ''}${I.net > 0 ? `, ditambah setoran ${fmt(I.net)}` : ''}.`);
+
+  if (D.L) hl.push(...lifeHighlights(D.L, month));
+
+  // ----- Keuangan × Investasi -----
+  const invRate = F.inc ? F.inv / F.inc * 100 : null;
+  const netInv = F.inv - F.tarik;
+  const shareInv = nwE ? I.B.value / nwE * 100 : 0;
+  const byJ = {};
+  I.per.forEach(x => { const j = x.a.jenis, o = byJ[j] ||= { vs: 0, ve: 0, flow: 0, ch: 0 }; o.vs += x.vs; o.ve += x.ve; o.flow += x.flow; o.ch += x.ch; });
+  const jRows = Object.entries(byJ).map(([j, o]) => ({ j, ...o, pct: o.vs + Math.max(o.flow, 0) > 0 ? o.ch / (o.vs + Math.max(o.flow, 0)) * 100 : null })).sort((a, b) => b.ve - a.ve);
+  const dailyOut = F.out / Math.max(1, +(eNow.slice(8, 10)));
+  const links = [];
+  if (F.inc) links.push(`💸 Dari pemasukan ${fmt(F.inc)}, <b>${pctS(invRate).replace('+', '')}</b> (${fmt(F.inv)}) kamu pindahkan ke investasi${F.tarik ? `, dan ${fmt(F.tarik)} ditarik kembali` : ''}.`);
+  if (F.net > 0) links.push(netInv > 0 ? `🪙 Dari sisa uang ${fmt(F.net)}, <b>${Math.round(Math.min(100, netInv / F.net * 100))}%</b> sudah diinvestasikan${netInv < F.net ? ` — ${fmt(F.net - netInv)} masih di kas` : ''}.` : `🪙 Sisa uang ${fmt(F.net)} belum ada yang diinvestasikan bulan ini.`);
+  else if (F.inc && netInv > 0) links.push(`⚠️ Pengeluaran melebihi pemasukan, tapi tetap top up ${fmt(netInv)} — artinya saldo kas tergerus ${fmt(netInv - F.net)}.`);
+  if (D.inv.length && F.out && Math.abs(I.change) > 0) links.push(I.change >= 0
+    ? `📈 Kenaikan harga portofolio (${fmt(I.change)}) setara <b>${Math.round(I.change / F.out * 100)}%</b> pengeluaranmu bulan ini.`
+    : `📉 Penurunan portofolio (${fmt(-I.change)}) setara <b>${Math.round(-I.change / Math.max(1, dailyOut))} hari</b> pengeluaran.`);
+  if (nwE) links.push(`🧭 Net worth: <b>${Math.round(shareInv)}%</b> di investasi, ${Math.round(100 - shareInv)}% kas.`);
 
   const top5 = F.rows.filter(t => t.tipe === 'out').sort((x, y) => +y.jumlah_idr - +x.jumlah_idr).slice(0, 5);
   const accRows = D.acc.map(a => ({ a, s: balanceOf(a, D.tx.filter(t => t.tanggal <= sPrev)), e: balanceOf(a, D.tx.filter(t => t.tanggal <= eNow)) }))
@@ -210,6 +234,9 @@ function draw() {
     return `<small class="rv-delta ${good ? 'good' : 'bad'}">${v >= 0 ? '▲' : '▼'} ${pctS(v).replace(/[+−]/, '')}</small>`; };
 
   el.querySelector('#rv-body').innerHTML = `
+    <nav class="rv-nav">${[['rv-fin', '💰 Keuangan'], ['rv-inv', '📈 Investasi'], ['rv-link', '🔗 Keuangan × Investasi'], ['rv-nw', '🧭 Net worth'],
+      ...(D.L ? [['rv-habit', '✅ Habit'], ['rv-todo', '📝 To-do'], ['rv-gym', '🏋️ Gym'], ['rv-target', '🎯 Target']] : []), ['rv-refl', '📝 Refleksi']]
+      .map(([id, l]) => `<a href="#" data-go="${id}">${l}</a>`).join('')}</nav>
     ${running ? `<p class="rv-note">⏳ Bulan ini masih berjalan — angka sampai hari ini. Review lengkap tersedia tanggal 1 bulan depan.</p>` : ''}
 
     <section class="card rv-hero">
@@ -223,7 +250,7 @@ function draw() {
       ${hl.length ? `<div class="rv-hl"><h3>💡 Sorotan</h3><ul>${hl.map(h => `<li>${h}</li>`).join('')}</ul></div>` : ''}
     </section>
 
-    <h2 class="rv-sec">💰 Financial</h2>
+    <h2 class="rv-sec" id="rv-fin">💰 Financial</h2>
     <div class="grid fn-sum rv-tiles">
       ${tile('⬇️', 'Pemasukan', fmt(F.inc), delta(F.inc, P.inc), avgInc != null ? `rata-rata 3 bln ${fmt(avgInc)}` : '')}
       ${tile('⬆️', 'Pengeluaran', fmt(F.out), delta(F.out, P.out, true), avgOut != null ? `rata-rata 3 bln ${fmt(avgOut)}` : '')}
@@ -260,7 +287,7 @@ function draw() {
         </tbody></table></div>` : '<p class="muted">Belum ada akun.</p>'}
     </section>
 
-    <h2 class="rv-sec">📈 Investment</h2>
+    <h2 class="rv-sec" id="rv-inv">📈 Investment</h2>
     ${D.inv.length ? `
     ${I.est ? `<p class="rv-note">≈ Sebagian nilai portofolio <b>perkiraan</b> dari transaksi & harga tercatat (snapshot otomatis baru tersimpan sejak fitur Review dipakai). Mulai sekarang angkanya makin akurat.</p>` : ''}
     <div class="grid fn-sum rv-tiles">
@@ -282,7 +309,17 @@ function draw() {
       </section>
     </div>` : '<section class="card"><p class="muted">Belum ada aset investasi. Tambahkan di halaman Invest.</p></section>'}
 
-    <h2 class="rv-sec">🧭 Net worth</h2>
+    <h2 class="rv-sec" id="rv-link">🔗 Keuangan × Investasi</h2>
+    <section class="card">
+      ${links.length ? `<ul class="rv-links">${links.map(l => `<li>${l}</li>`).join('')}</ul>` : '<p class="muted">Belum cukup data.</p>'}
+      ${jRows.length ? `<h3 class="rv-mt">Performa per jenis investasi</h3>
+        <div class="rv-scroll"><table class="rv-table"><thead><tr><th>Jenis</th><th class="num">Awal</th><th class="num">Setoran</th><th class="num">Naik/turun harga</th><th class="num">Akhir</th></tr></thead><tbody>
+        ${jRows.map(r => `<tr><td>${JENIS[r.j]?.icon || ''} ${JENIS[r.j]?.label || r.j}</td><td class="num">${fmt(r.vs)}</td><td class="num">${r.flow ? sfmt(r.flow) : '–'}</td>
+          <td class="num ${r.ch >= 0 ? 'amt-in' : 'amt-out'}">${sfmt(r.ch)}${r.pct != null ? ` <small>(${pctS(r.pct)})</small>` : ''}</td><td class="num"><b>${fmt(r.ve)}</b></td></tr>`).join('')}
+        </tbody></table></div>` : ''}
+    </section>
+
+    <h2 class="rv-sec" id="rv-nw">🧭 Net worth</h2>
     <section class="card">
       ${trend.length > 1 ? `
         <div class="rv-trend">${trend.map(t => `
@@ -295,9 +332,12 @@ function draw() {
         : `<p class="muted">Net worth: <b>${fmt(nwE)}</b> (kas ${fmt(kasE)} + investasi ${fmt(I.B.value)}). Grafik muncul setelah ada data 2 bulan.</p>`}
     </section>
 
-    <h2 class="rv-sec">📝 Refleksi & aksi</h2>
+    ${D.L ? lifeHtml(D.L, month) : ''}
+
+    <h2 class="rv-sec" id="rv-refl">📝 Refleksi & aksi</h2>
     <div id="rv-reflect"><p class="muted">Memuat…</p></div>`;
   el.querySelectorAll('.rv-ring').forEach(r => requestAnimationFrame(() => r.classList.add('go')));
+  el.querySelectorAll('[data-go]').forEach(a => a.onclick = e => { e.preventDefault(); el.querySelector('#' + a.dataset.go)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 }
 
 function tile(icon, label, value, delta, sub) {

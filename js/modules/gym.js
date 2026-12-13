@@ -19,6 +19,21 @@ export const JENIS = [
 ];
 export const jenisOf = j => JENIS.find(x => x.id === j) || { id: j, icon: '💪', mode: 'sport' };
 
+// Otot & daftar gerakan per otot
+export const OTOT = [
+  { id: 'BACK',     icon: '🔙', ex: ['Lat Pulldown', 'Pull Up', 'Seated Row', 'Barbell Row', 'Dumbbell Row', 'T-Bar Row', 'Deadlift', 'Back Extension', 'Straight Arm Pulldown'] },
+  { id: 'CHEST',    icon: '🫁', ex: ['Bench Press', 'Incline Bench Press', 'Decline Bench Press', 'Dumbbell Press', 'Incline Dumbbell Press', 'Chest Fly', 'Pec Deck', 'Cable Crossover', 'Push Up'] },
+  { id: 'TRICEP',   icon: '💥', ex: ['Tricep Pushdown', 'Overhead Tricep Extension', 'Skull Crusher', 'Close Grip Bench Press', 'Dips', 'Tricep Kickback'] },
+  { id: 'BICEP',    icon: '💪', ex: ['Bicep Curl', 'Barbell Curl', 'Hammer Curl', 'Preacher Curl', 'Concentration Curl', 'Cable Curl', 'Incline Dumbbell Curl'] },
+  { id: 'SHOULDER', icon: '🤷', ex: ['Shoulder Press', 'Arnold Press', 'Lateral Raise', 'Front Raise', 'Rear Delt Fly', 'Face Pull', 'Upright Row', 'Shrug'] },
+  { id: 'LEG',      icon: '🦵', ex: ['Squat', 'Leg Press', 'Lunges', 'Bulgarian Split Squat', 'Leg Extension', 'Leg Curl', 'Romanian Deadlift', 'Hip Thrust', 'Calf Raise'] },
+  { id: 'CORE',     icon: '🧱', ex: ['Plank', 'Crunch', 'Hanging Leg Raise', 'Russian Twist', 'Cable Crunch', 'Ab Wheel', 'Side Plank', 'Mountain Climber'] }
+];
+const OTOT_IDS = OTOT.map(o => o.id);
+const LIB = new Map(OTOT.flatMap(o => o.ex.map(e => [e.toLowerCase(), o.id])));
+// Otot sebuah gerakan: dari catatan set, atau dari daftar bawaan
+export const ototOf = (name, saved) => (saved && OTOT_IDS.includes(saved) ? saved : LIB.get(String(name).trim().toLowerCase())) || null;
+
 const COMMON = [
   'Bench Press', 'Incline Bench Press', 'Dumbbell Press', 'Chest Fly', 'Push Up',
   'Squat', 'Leg Press', 'Lunges', 'Leg Extension', 'Leg Curl', 'Calf Raise', 'Romanian Deadlift',
@@ -28,6 +43,23 @@ const COMMON = [
 ];
 
 let el, workouts = [], sets = new Map(); // workout_id → [sets]
+let histMode = (() => { try { return localStorage.getItem('bm_gym_hist') || 'week'; } catch { return 'week'; } })();
+const ototOfWorkout = w => {
+  const s = new Set((w.otot || []).filter(x => OTOT_IDS.includes(x)));
+  if (!s.size) (sets.get(w.id) || []).forEach(x => { const o = ototOf(x.exercise, x.otot); if (o) s.add(o); });
+  return OTOT_IDS.filter(o => s.has(o));
+};
+// Catatan terakhir sebuah gerakan (sesi paling baru yang memuatnya)
+function lastRecord(name, excludeId) {
+  const k = norm(name);
+  for (const w of workouts) {          // workouts urut terbaru dulu
+    if (w.id === excludeId) continue;
+    const list = (sets.get(w.id) || []).filter(x => norm(x.exercise) === k).sort((a, b) => a.set_ke - b.set_ke);
+    if (list.length) return { date: w.tanggal, sets: list };
+  }
+  return null;
+}
+const recLabel = r => r ? `${relLabel(r.date).toLowerCase()}: ${r.sets.map(x => `${x.reps ?? '-'}×${Number(x.beban_kg) ? fmtNum(x.beban_kg) + 'kg' : '-'}`).join(', ')}` : '';
 let calMonth = today().slice(0, 7);
 
 // ---------- Hitungan ----------
@@ -98,6 +130,7 @@ async function load() {
   if (!el.isConnected) return;   // halaman sudah ditinggal
   if (w.error) return toast('Gagal memuat latihan: ' + w.error.message, 'error');
   workouts = w.data;
+  workouts.sort((a, b) => b.tanggal.localeCompare(a.tanggal) || String(b.created_at).localeCompare(String(a.created_at)));
   sets = new Map();
   (s.data || []).forEach(x => { if (!sets.has(x.workout_id)) sets.set(x.workout_id, []); sets.get(x.workout_id).push(x); });
   draw();
@@ -222,38 +255,58 @@ function drawList() {
       </div>`;
     return;
   }
-  // Kelompokkan per minggu
+  // Kelompok per minggu / per bulan → tiap kelompok bisa dibuka-tutup
+  const thisWs = weekStart(today()), thisM = today().slice(0, 7);
+  const keyOf = w => histMode === 'month' ? w.tanggal.slice(0, 7) : weekStart(w.tanggal);
   const groups = new Map();
-  workouts.slice(0, 60).forEach(w => {
-    const ws = weekStart(w.tanggal);
-    if (!groups.has(ws)) groups.set(ws, []);
-    groups.get(ws).push(w);
+  workouts.forEach(w => { const k = keyOf(w); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(w); });
+  const label = k => histMode === 'month'
+    ? (k === thisM ? 'Bulan ini' : parse(k + '-01').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }))
+    : (k === thisWs ? 'Minggu ini' : k === addDays(thisWs, -7) ? 'Minggu lalu' : `${fmtShort(k)} – ${fmtShort(addDays(k, 6))}${k.slice(0, 4) !== today().slice(0, 4) ? ' ' + k.slice(0, 4) : ''}`);
+  box.innerHTML = `
+    <header class="sched-head gy-hist-head">
+      <h2>📜 Riwayat latihan</h2>
+      <div class="seg" id="gy-hmode">
+        <button data-hm="week" class="${histMode === 'week' ? 'active' : ''}">Per minggu</button>
+        <button data-hm="month" class="${histMode === 'month' ? 'active' : ''}">Per bulan</button>
+      </div>
+    </header>
+    ${[...groups].map(([k, list], gi) => {
+      const mins = list.reduce((m, w) => m + (w.durasi_menit || 0), 0);
+      const vol = list.reduce((v, w) => v + volumeOf(sets.get(w.id) || []), 0);
+      const ot = {}; list.forEach(w => ototOfWorkout(w).forEach(o => { ot[o] = (ot[o] || 0) + 1; }));
+      return `
+      <details class="card gy-grp" ${gi === 0 ? 'open' : ''}>
+        <summary>
+          <span class="gy-grp-t"><b>${label(k)}</b><small class="muted">${list.length} sesi · ${mins} menit${vol ? ` · ${fmtKg(vol)}` : ''}</small></span>
+          <span class="gy-grp-ot">${Object.keys(ot).map(o => `<span class="gy-ot">${o}</span>`).join('')}</span>
+          <span class="gy-grp-ar">▾</span>
+        </summary>
+        <div class="gy-items">
+          ${list.map(w => {
+            const j = jenisOf(w.jenis), list2 = sets.get(w.id) || [], v = volumeOf(list2), o = ototOfWorkout(w);
+            return `
+              <button class="card gy-item" data-wid="${w.id}">
+                <span class="gy-icon">${j.icon}</span>
+                <span class="gy-body">
+                  <b>${esc(w.jenis)}${o.length ? ` <span class="gy-item-ot">${o.join(' · ')}</span>` : ''} <span class="muted small">· ${relLabel(w.tanggal)}</span></b>
+                  <small class="muted">${workoutSummary(w) || esc(w.catatan || '')}</small>
+                </span>
+                <span class="gy-nums">
+                  ${w.durasi_menit ? `<span>⏱️ ${w.durasi_menit}m</span>` : ''}
+                  ${v ? `<span>🏋️ ${fmtKg(v)}</span>` : ''}
+                  ${w.kalori ? `<span>🔥 ${w.kalori}</span>` : ''}
+                </span>
+              </button>`;
+          }).join('')}
+        </div>
+      </details>`;
+    }).join('')}`;
+  box.querySelectorAll('[data-hm]').forEach(b => b.onclick = e => {
+    e.stopPropagation(); histMode = b.dataset.hm;
+    try { localStorage.setItem('bm_gym_hist', histMode); } catch { /* abaikan */ }
+    drawList();
   });
-  const thisWs = weekStart(today());
-  box.innerHTML = [...groups].map(([ws, list]) => {
-    const label = ws === thisWs ? 'Minggu ini' : ws === addDays(thisWs, -7) ? 'Minggu lalu' : `${fmtShort(ws)} – ${fmtShort(addDays(ws, 6))}`;
-    const mins = list.reduce((m, w) => m + (w.durasi_menit || 0), 0);
-    return `
-      <h3 class="gy-week">${label} <span class="muted small">${list.length} sesi · ${mins} menit</span></h3>
-      <div class="gy-items">
-        ${list.map(w => {
-          const j = jenisOf(w.jenis), list2 = sets.get(w.id) || [], vol = volumeOf(list2);
-          return `
-            <button class="card gy-item" data-wid="${w.id}">
-              <span class="gy-icon">${j.icon}</span>
-              <span class="gy-body">
-                <b>${esc(w.jenis)} <span class="muted small">· ${relLabel(w.tanggal)}</span></b>
-                <small class="muted">${workoutSummary(w) || esc(w.catatan || '')}</small>
-              </span>
-              <span class="gy-nums">
-                ${w.durasi_menit ? `<span>⏱️ ${w.durasi_menit}m</span>` : ''}
-                ${vol ? `<span>🏋️ ${fmtKg(vol)}</span>` : ''}
-                ${w.kalori ? `<span>🔥 ${w.kalori}</span>` : ''}
-              </span>
-            </button>`;
-        }).join('')}
-      </div>`;
-  }).join('');
 }
 
 // ---------- Detail ----------
@@ -271,7 +324,7 @@ function openDetail(w) {
     </div>
     ${groups.length && j.mode === 'strength' ? groups.map(g => `
       <div class="ex-block">
-        <b>${esc(g.name)}</b>
+        <b>${esc(g.name)}${ototOf(g.name, g.sets[0]?.otot) ? ` <span class="gy-ot">${ototOf(g.name, g.sets[0]?.otot)}</span>` : ''}</b>
         <table class="set-table"><thead><tr><th>Set</th><th>Reps</th><th>Beban</th></tr></thead>
           <tbody>${g.sets.map((s, i) => `<tr><td>${i + 1}</td><td>${s.reps ?? '–'}</td><td>${Number(s.beban_kg) ? fmtNum(s.beban_kg) + ' kg' : '–'}</td></tr>`).join('')}</tbody>
         </table>
@@ -301,8 +354,16 @@ function openForm(w = null, template = null) {
   const src = w || template;
   let jenis = src?.jenis || 'Gym';
   let exercises = src ? groupSets(sets.get(src.id) || []).map(g => ({
-    name: g.name, sets: g.sets.map(s => ({ reps: s.reps ?? '', kg: s.beban_kg ?? '' }))
+    name: g.name, otot: ototOf(g.name, g.sets[0]?.otot), sets: g.sets.map(s => ({ reps: s.reps ?? '', kg: s.beban_kg ?? '' }))
   })) : [];
+  let otot = src ? ototOfWorkout(src) : [];
+  // Gerakan yang pernah kamu catat sendiri, per otot
+  const myEx = new Map();
+  [...sets.values()].flat().forEach(x => { const o = ototOf(x.exercise, x.otot); if (o) { if (!myEx.has(o)) myEx.set(o, new Set()); myEx.get(o).add(x.exercise.trim()); } });
+  const exFor = o => {
+    const base = OTOT.find(x => x.id === o).ex, mine = [...(myEx.get(o) || [])].filter(e => !base.some(b => norm(b) === norm(e)));
+    return [...mine, ...base];
+  };
   let jarak = src ? distOf(sets.get(src.id) || []) || '' : '';
 
   const known = [...new Set([...[...sets.values()].flat().map(s => s.exercise), ...COMMON])];
@@ -311,12 +372,9 @@ function openForm(w = null, template = null) {
 
   m.body.innerHTML = `
     <form class="sched-form gy-form" autocomplete="off">
-      <div class="field">
-        <span class="field-label">Jenis</span>
-        <div class="chips gy-jenis">
-          ${JENIS.map(j => `<label class="chip"><input type="radio" name="jenis" value="${j.id}" ${j.id === jenis ? 'checked' : ''}><span>${j.icon} ${j.id}</span></label>`).join('')}
-        </div>
-      </div>
+      <label>Jenis olahraga<select name="jenis" class="gy-jenis-sel">
+        ${JENIS.map(j => `<option value="${j.id}" ${j.id === jenis ? 'selected' : ''}>${j.icon} ${j.id}</option>`).join('')}
+      </select></label>
       <div class="row">
         <label>Tanggal<input type="date" name="tanggal" required max="${today()}" value="${w?.tanggal || today()}"></label>
         <label>Durasi (menit)<input type="number" name="durasi" min="1" max="600" inputmode="numeric" value="${src?.durasi_menit ?? ''}"></label>
@@ -338,18 +396,34 @@ function openForm(w = null, template = null) {
       ? `<label>Jarak (km)<input type="number" name="jarak" step="0.01" min="0" inputmode="decimal" value="${jarak}"></label>` : '';
     cardioBox.querySelector('[name=jarak]')?.addEventListener('input', e => jarak = e.target.value);
     if (mode !== 'strength') { strBox.innerHTML = ''; return; }
-    if (!exercises.length) exercises.push({ name: '', sets: [{ reps: '', kg: '' }] });
+    const isGym = jenis === 'Gym';
+    if (!isGym && !exercises.length) exercises.push({ name: '', otot: null, sets: [{ reps: '', kg: '' }] });
+    const added = new Set(exercises.map(x => norm(x.name)));
     strBox.innerHTML = `
+      ${isGym ? `
+      <div class="field">
+        <span class="field-label">Otot yang dilatih <small class="muted">(boleh lebih dari satu)</small></span>
+        <div class="gy-otot">${OTOT.map(o => `<button type="button" class="gy-otot-b ${otot.includes(o.id) ? 'on' : ''}" data-otot="${o.id}">${o.icon} ${o.id}</button>`).join('')}</div>
+      </div>
+      ${otot.map(o => `
+        <div class="gy-pick">
+          <span class="gy-pick-h">${OTOT.find(x => x.id === o).icon} Gerakan ${o}</span>
+          <div class="gy-pick-l">${exFor(o).map(e => `<button type="button" class="gy-ex-b ${added.has(norm(e)) ? 'on' : ''}" data-addex="${esc(e)}" data-o="${o}">${added.has(norm(e)) ? '✓ ' : '＋ '}${esc(e)}</button>`).join('')}
+            <button type="button" class="gy-ex-b other" data-custom="${o}">✏️ Gerakan lain…</button></div>
+        </div>`).join('')}
+      ${!otot.length ? '<p class="muted small">Pilih otot dulu — daftar gerakannya muncul di bawah.</p>' : ''}` : ''}
       <div class="field-label gy-ex-head">
-        <span>Latihan</span>
+        <span>Latihan${exercises.length ? ` <small class="muted">(${exercises.length})</small>` : ''}</span>
         ${lastGym && !w ? `<button type="button" class="link-btn" data-act="copy">🔁 Salin dari Gym ${relLabel(lastGym.tanggal).toLowerCase()}</button>` : ''}
       </div>
-      ${exercises.map((ex, i) => `
+      ${exercises.map((ex, i) => { const rec = ex.name ? lastRecord(ex.name, w?.id) : null; return `
         <div class="ex-card" data-i="${i}">
           <div class="ex-top">
+            ${ex.otot ? `<span class="gy-ot">${ex.otot}</span>` : ''}
             <input class="ex-name" list="ex-list" placeholder="Nama latihan, mis. Bench Press" value="${esc(ex.name)}" maxlength="60">
             <button type="button" class="icon-btn" data-act="rm-ex" title="Hapus latihan">✕</button>
           </div>
+          ${rec ? `<p class="ex-prev">📌 Terakhir ${esc(recLabel(rec))}${ex._pre ? ' <span class="muted">— sudah diisi, tinggal ubah kalau beda</span>' : ` <button type="button" class="link-btn" data-act="use-prev">pakai angka ini</button>`}</p>` : ''}
           <div class="ex-sets">
             ${ex.sets.map((s, k) => `
               <div class="set-row" data-k="${k}">
@@ -362,8 +436,14 @@ function openForm(w = null, template = null) {
               </div>`).join('')}
           </div>
           <button type="button" class="link-btn" data-act="add-set">＋ Set (salin set terakhir)</button>
-        </div>`).join('')}
-      <button type="button" class="btn btn-ghost btn-sm" data-act="add-ex">＋ Tambah latihan</button>`;
+        </div>`; }).join('')}
+      ${isGym && !exercises.length ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-act="add-ex">＋ Tambah latihan</button>'}`;
+  };
+  // Tambah gerakan: isi otomatis set dari catatan terakhir (bisa diedit)
+  const addExercise = (name, o) => {
+    const rec = lastRecord(name, w?.id);
+    exercises.push({ name, otot: o || ototOf(name), _pre: !!rec,
+      sets: rec ? rec.sets.map(x => ({ reps: x.reps ?? '', kg: x.beban_kg ?? '' })) : [{ reps: '', kg: '' }] });
   };
 
   // Simpan input ke state sebelum render ulang
@@ -371,30 +451,59 @@ function openForm(w = null, template = null) {
     strBox.querySelectorAll('.ex-card').forEach(card => {
       const ex = exercises[card.dataset.i];
       ex.name = card.querySelector('.ex-name').value;
+      if (!ex.otot) ex.otot = ototOf(ex.name);
       card.querySelectorAll('.set-row').forEach(r => {
         ex.sets[r.dataset.k] = { reps: r.querySelector('.s-reps').value, kg: r.querySelector('.s-kg').value };
       });
     });
   };
 
-  f.querySelectorAll('[name=jenis]').forEach(r => r.onchange = () => { sync(); jenis = r.value; renderMode(); });
+  f.jenis.onchange = () => { sync(); jenis = f.jenis.value; renderMode(); };
   strBox.addEventListener('click', e => {
+    const ob = e.target.closest('[data-otot]');
+    if (ob) { sync(); const o = ob.dataset.otot; otot = otot.includes(o) ? otot.filter(x => x !== o) : OTOT_IDS.filter(x => x === o || otot.includes(x)); renderMode(); return; }
+    const ab = e.target.closest('[data-addex]');
+    if (ab) {
+      sync();
+      const name = ab.dataset.addex, k = exercises.findIndex(x => norm(x.name) === norm(name));
+      if (k >= 0) exercises.splice(k, 1); else addExercise(name, ab.dataset.o);
+      renderMode(); return;
+    }
+    const cb = e.target.closest('[data-custom]');
+    if (cb) {
+      sync();
+      const name = prompt(`Nama gerakan ${cb.dataset.custom}:`)?.trim();
+      if (name) { addExercise(name.slice(0, 60), cb.dataset.custom); renderMode(); }
+      return;
+    }
     const b = e.target.closest('[data-act]');
     if (!b) return;
     sync();
     const i = Number(b.closest('.ex-card')?.dataset.i);
     switch (b.dataset.act) {
-      case 'add-ex': exercises.push({ name: '', sets: [{ reps: '', kg: '' }] }); break;
+      case 'add-ex': exercises.push({ name: '', otot: null, sets: [{ reps: '', kg: '' }] }); break;
+      case 'use-prev': { const ex = exercises[i], rec = lastRecord(ex.name, w?.id);
+        if (rec) { ex.sets = rec.sets.map(x => ({ reps: x.reps ?? '', kg: x.beban_kg ?? '' })); ex._pre = true; } break; }
       case 'rm-ex': exercises.splice(i, 1); break;
       case 'add-set': { const s = exercises[i].sets; s.push({ ...s[s.length - 1] }); break; }
       case 'rm-set': exercises[i].sets.splice(Number(b.closest('.set-row').dataset.k), 1); break;
       case 'copy':
-        exercises = groupSets(sets.get(lastGym.id) || []).map(g => ({ name: g.name, sets: g.sets.map(s => ({ reps: s.reps ?? '', kg: s.beban_kg ?? '' })) }));
+        exercises = groupSets(sets.get(lastGym.id) || []).map(g => ({ name: g.name, otot: ototOf(g.name, g.sets[0]?.otot), sets: g.sets.map(s => ({ reps: s.reps ?? '', kg: s.beban_kg ?? '' })) }));
+        otot = ototOfWorkout(lastGym);
         if (!f.durasi.value && lastGym.durasi_menit) f.durasi.value = lastGym.durasi_menit;
         break;
     }
     renderMode();
     if (b.dataset.act === 'add-ex') strBox.querySelector('.ex-card:last-of-type .ex-name')?.focus();
+  });
+  strBox.addEventListener('change', e => {
+    const inp = e.target.closest('.ex-name'); if (!inp) return;
+    sync();
+    const ex = exercises[inp.closest('.ex-card').dataset.i];
+    ex.otot = ototOf(ex.name);
+    const rec = lastRecord(ex.name, w?.id);
+    if (rec && ex.sets.every(x => x.reps === '' && x.kg === '')) { ex.sets = rec.sets.map(x => ({ reps: x.reps ?? '', kg: x.beban_kg ?? '' })); ex._pre = true; }
+    renderMode();
   });
   renderMode();
 
@@ -408,11 +517,13 @@ function openForm(w = null, template = null) {
       kalori: f.kalori.value ? Number(f.kalori.value) : null,
       catatan: f.catatan.value.trim() || null
     };
+    if (jenis === 'Gym') row.otot = OTOT_IDS.filter(o => otot.includes(o) || exercises.some(x => x.name.trim() && x.otot === o));
     let setRows = [];
     if (mode === 'strength') {
       exercises.filter(x => x.name.trim()).forEach(x => x.sets.forEach((s, k) => {
         if (s.reps === '' && s.kg === '') return;
-        setRows.push({ exercise: x.name.trim(), set_ke: k + 1, reps: s.reps === '' ? null : Number(s.reps), beban_kg: s.kg === '' ? null : Number(s.kg) });
+        setRows.push({ exercise: x.name.trim(), set_ke: k + 1, reps: s.reps === '' ? null : Number(s.reps), beban_kg: s.kg === '' ? null : Number(s.kg),
+          ...(x.otot || ototOf(x.name) ? { otot: x.otot || ototOf(x.name) } : {}) });
       }));
     } else if (mode === 'cardio' && Number(jarak) > 0) {
       setRows.push({ exercise: jenis, set_ke: 1, jarak_km: Number(jarak) });
@@ -422,21 +533,28 @@ function openForm(w = null, template = null) {
     const btn = f.querySelector('[type=submit]'); btn.disabled = true;
     const before = prMap(w?.id);
 
+    // Kolom "otot" butuh 18_gym_otot.sql — kalau belum dijalankan, simpan tanpa otot
+    let noOtot = false;
+    const strip = () => { noOtot = true; delete row.otot; setRows = setRows.map(({ otot: _o, ...r }) => r); };
+    const missOtot = err => err && /otot/i.test(err.message);
     let saved;
     if (w) {
-      const r = await sb.from('workouts').update(row).eq('id', w.id).select().single();
+      let r = await sb.from('workouts').update(row).eq('id', w.id).select().single();
+      if (missOtot(r.error)) { strip(); r = await sb.from('workouts').update(row).eq('id', w.id).select().single(); }
       if (r.error) { btn.disabled = false; return toast('Gagal menyimpan: ' + r.error.message, 'error'); }
       const d = await sb.from('workout_sets').delete().eq('workout_id', w.id);
       if (d.error) { btn.disabled = false; return toast('Gagal memperbarui set: ' + d.error.message, 'error'); }
       saved = r.data;
     } else {
-      const r = await sb.from('workouts').insert(row).select().single();
+      let r = await sb.from('workouts').insert(row).select().single();
+      if (missOtot(r.error)) { strip(); r = await sb.from('workouts').insert(row).select().single(); }
       if (r.error) { btn.disabled = false; return toast('Gagal menyimpan: ' + r.error.message, 'error'); }
       saved = r.data;
     }
     let savedSets = [];
     if (setRows.length) {
-      const r = await sb.from('workout_sets').insert(setRows.map(s => ({ ...s, workout_id: saved.id }))).select();
+      let r = await sb.from('workout_sets').insert(setRows.map(s => ({ ...s, workout_id: saved.id }))).select();
+      if (missOtot(r.error)) { strip(); r = await sb.from('workout_sets').insert(setRows.map(s => ({ ...s, workout_id: saved.id }))).select(); }
       if (r.error) { btn.disabled = false; return toast('Latihan tersimpan, tapi set gagal: ' + r.error.message, 'error'); }
       savedSets = r.data;
     }
@@ -446,6 +564,7 @@ function openForm(w = null, template = null) {
     sets.set(saved.id, savedSets);
     m.close();
     draw();
+    if (noOtot) toast('Tersimpan — jalankan 18_gym_otot.sql supaya otot ikut tersimpan', 'ok', { duration: 5000 });
 
     // Rekor baru?
     const newPR = [];

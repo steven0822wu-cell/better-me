@@ -1285,3 +1285,46 @@ li.done > .md-box { background: var(--primary); border-color: var(--primary); }
 .fn-legacy { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 12px 14px; margin: 0 0 12px; border-radius: var(--radius);
   border: 1px dashed var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--surface)); font-size: .92rem; }
 .fn-legacy .btn { margin-left: auto; }
+
+/* Gym: otot & pilih gerakan */
+.gy-otot { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 96px), 1fr)); gap: 6px; }
+.gy-otot-b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gy-otot-b, .gy-ex-b { border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: 10px;
+  font: 700 .85rem var(--font-body); padding: 9px 8px; cursor: pointer; transition: .12s; }
+.gy-otot-b.on { background: var(--primary); border-color: var(--primary); color: var(--primary-text, #fff); }
+.gy-pick { margin: 4px 0 12px; padding: 10px 12px; border-radius: var(--radius); border: 1px dashed var(--border); }
+.gy-pick-h { display: block; font-weight: 700; font-size: .85rem; margin-bottom: 8px; }
+.gy-pick-l { display: flex; flex-wrap: wrap; gap: 6px; }
+.gy-ex-b { font-weight: 600; font-size: .82rem; padding: 6px 10px; border-radius: 999px; }
+.gy-ex-b.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 18%, var(--surface-2)); }
+.gy-ex-b.other { border-style: dashed; background: transparent; }
+.gy-ot { display: inline-block; font: 800 .66rem var(--font-body); letter-spacing: .04em; padding: 2px 7px; border-radius: 6px;
+  background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--text); vertical-align: middle; }
+.ex-top .gy-ot { flex: none; align-self: center; }
+.gy-item-ot { font-size: .72rem; font-weight: 700; color: var(--primary); }
+.ex-prev { margin: 4px 0 8px; font-size: .8rem; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.gy-jenis-sel { max-width: 260px; }
+/* Gym: riwayat per minggu / bulan */
+.gy-hist-head { margin: 22px 0 10px; }
+.gy-grp { padding: 0; margin-bottom: 10px; overflow: hidden; }
+.gy-grp > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+.gy-grp > summary::-webkit-details-marker { display: none; }
+.gy-grp-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gy-grp-ot { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; justify-content: flex-end; }
+.gy-grp-ar { transition: transform .2s; flex: none; }
+.gy-grp[open] .gy-grp-ar { transform: rotate(180deg); }
+.gy-grp .gy-items { padding: 0 12px 12px; }
+@media (max-width: 560px) { .gy-grp > summary { flex-wrap: wrap; } .gy-grp-ot { margin-left: 0; justify-content: flex-start; order: 3; width: 100%; } }
+/* Review: navigasi & bagian tambahan */
+.rv-nav { position: sticky; top: 64px; z-index: 5; display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 10px; margin-bottom: 8px; scrollbar-width: none;
+  background: linear-gradient(var(--bg) 75%, transparent); }
+.rv-nav::-webkit-scrollbar { display: none; }
+.rv-nav a { flex: none; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font-size: .82rem; font-weight: 600; text-decoration: none; }
+.rv-nav a:hover { border-color: var(--primary); }
+.rv-sec { scroll-margin-top: 120px; }
+.rv-links { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rv-buds li { position: relative; }
+.rv-pace { position: absolute; bottom: -2px; width: 2px; height: 11px; background: var(--text); opacity: .55; border-radius: 1px; }
+.rv-zero { opacity: .45; }
+.rv-reached { margin: 0 0 12px; }
