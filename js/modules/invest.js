@@ -207,12 +207,17 @@ function drawList(rows) {
       <button class="iv-row" data-aid="${a.id}">
         <span class="txn-ic">${j.icon}</span>
         <span class="iv-name"><b>${esc(a.nama)}</b>
-          <small class="muted">${[a.symbol && a.jenis !== 'crypto' ? esc(a.symbol.toUpperCase()) : '', a.platform ? esc(a.platform) : '', a.jenis === 'deposito' ? '' : `${fmtUnit(p.units)} ${j.unit}`].filter(Boolean).join(' · ')}</small></span>
-        <span class="iv-price"><small class="muted">${a.jenis === 'deposito' ? 'Nominal' : 'Harga'}</small>
-          ${p.price != null ? fmtNative(a.jenis === 'deposito' ? p.value : p.price, a.currency === 'IDR' ? 'IDR' : 'USD') : '–'}
-          <small class="muted">${p.priceSrc === 'live' ? '🟢 live' : p.priceDate ? relLabel(p.priceDate) : ''}</small></span>
+          <small class="muted">${[a.symbol && a.jenis !== 'crypto' ? esc(a.symbol.toUpperCase()) : '', a.platform ? esc(a.platform) : '', a.jenis === 'deposito' ? '' : `${fmtUnit(p.units)} ${j.unit}`].filter(Boolean).join(' · ')}</small>
+          ${p.price != null && a.jenis !== 'deposito' ? `<small class="muted iv-px">Harga ${fmtNative(p.price, a.currency === 'IDR' ? 'IDR' : 'USD')} · ${p.priceSrc === 'live' ? '🟢 live' : p.priceDate ? relLabel(p.priceDate) : ''}</small>` : ''}</span>
+        ${p.units ? `
+        <span class="iv-figs">
+          <span class="iv-fig"><small><span class="lg">Total invested</span><span class="sm">Invested</span></small><b>${fmt(p.costIdr)}</b></span>
+          <span class="iv-fig ${p.plIdr >= 0 ? 'up' : 'down'}"><small><span class="lg">Untung/rugi berjalan</span><span class="sm">Untung/rugi</span></small>
+            <b>${p.plIdr >= 0 ? '+' : '−'}${fmt(Math.abs(p.plIdr))}</b><em>${p.plIdr >= 0 ? '▲' : '▼'} ${pctStr(p.plPct).replace(/^[+−-]/, '')}</em></span>
+          <span class="iv-fig val"><small>Nilai</small><b>${fmt(p.valueIdr)}</b></span>
+        </span>` : `
         <span class="iv-val"><b>${fmt(p.valueIdr)}</b>
-          ${p.units ? `<small class="${p.pl >= 0 ? 'amt-in' : 'amt-out'}">${p.pl >= 0 ? '+' : '−'}${fmt(Math.abs(p.plIdr))} (${pctStr(p.plPct)})</small>` : `<small class="muted">Terjual · ${p.realizedIdr >= 0 ? '+' : '−'}${fmt(Math.abs(p.realizedIdr))}</small>`}</span>
+          <small class="muted">Terjual · ${p.realizedIdr >= 0 ? '+' : '−'}${fmt(Math.abs(p.realizedIdr))}</small></span>`}
       </button>`;
   };
   box.innerHTML = `
@@ -230,8 +235,9 @@ function openDetail(a) {
   const m = modal({ title: `${j.icon} ${a.nama}` });
   m.body.innerHTML = `
     <div class="stat-grid" style="--c:var(--primary)">
+      <div class="stat"><b>${p.units ? fmt(p.costIdr) : '–'}</b><span>Total invested</span></div>
+      <div class="stat"><b class="${p.plIdr >= 0 ? 'amt-in' : 'amt-out'}">${p.units ? (p.plIdr >= 0 ? '+' : '−') + fmt(Math.abs(p.plIdr)) : '–'}</b><span>Untung/rugi berjalan${p.units ? ` (${pctStr(p.plPct)})` : ''}</span></div>
       <div class="stat"><b>${fmt(p.valueIdr)}</b><span>Nilai sekarang</span></div>
-      <div class="stat"><b class="${p.pl >= 0 ? 'amt-in' : 'amt-out'}">${p.units ? pctStr(p.plPct) : '–'}</b><span>${p.units ? (p.pl >= 0 ? '+' : '−') + fmt(Math.abs(p.plIdr)) : 'Untung/rugi'}</span></div>
       ${a.jenis === 'deposito' ? '' : `
       <div class="stat"><b>${fmtUnit(p.units)}</b><span>${j.unit} dimiliki</span></div>
       <div class="stat"><b>${p.units ? fmtNative(p.avg, cur) : '–'}</b><span>Harga rata-rata</span></div>`}

@@ -1328,3 +1328,32 @@ li.done > .md-box { background: var(--primary); border-color: var(--primary); }
 .rv-pace { position: absolute; bottom: -2px; width: 2px; height: 11px; background: var(--text); opacity: .55; border-radius: 1px; }
 .rv-zero { opacity: .45; }
 .rv-reached { margin: 0 0 12px; }
+
+/* Invest: rincian per aset (invested · untung/rugi · nilai) */
+.iv-row { grid-template-columns: 38px minmax(0, 1.3fr) minmax(0, 2.4fr); }
+.iv-px { font-size: .74rem; }
+.iv-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.iv-fig { display: flex; flex-direction: column; align-items: flex-end; text-align: right; min-width: 0; padding: 6px 10px; border-radius: 10px; background: var(--surface-2); }
+.iv-fig small { font-size: .68rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.iv-fig b { font-size: .92rem; white-space: nowrap; }
+.iv-fig em { font-style: normal; font-size: .7rem; font-weight: 700; }
+.iv-fig.up b, .iv-fig.up em { color: var(--success, #16a34a); }
+.iv-fig.down b, .iv-fig.down em { color: var(--danger); }
+.iv-fig.up { background: color-mix(in srgb, var(--success, #16a34a) 10%, var(--surface-2)); }
+.iv-fig.down { background: color-mix(in srgb, var(--danger) 10%, var(--surface-2)); }
+.iv-fig.val b { font-size: 1rem; }
+@media (max-width: 860px) {
+  .iv-row { grid-template-columns: 38px minmax(0, 1fr); }
+  .iv-figs { grid-column: 1 / -1; }
+  .iv-row .iv-val { grid-column: 2; align-items: flex-start; text-align: left; }
+  .iv-fig { align-items: flex-start; text-align: left; padding: 6px 8px; }
+  .iv-fig b { font-size: .84rem; }
+}
+.iv-fig .sm { display: none; }
+@media (max-width: 560px) {
+  .iv-figs { gap: 5px; }
+  .iv-fig { padding: 5px 6px; }
+  .iv-fig .lg { display: none; } .iv-fig .sm { display: inline; }
+  .iv-fig b, .iv-fig.val b { font-size: .76rem; letter-spacing: -.01em; }
+  .iv-fig em { font-size: .66rem; }
+}
