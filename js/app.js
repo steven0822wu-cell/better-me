@@ -27,7 +27,7 @@ export const NAV = [
   { route: 'finance',  icon: '💰', label: 'Finance' },
   { route: 'invest',   icon: '📈', label: 'Invest' },
   { route: 'target',   icon: '🎯', label: 'Target' },
-  { route: 'notes', icon: '📓', label: 'Note & Journal', short: 'Jurnal' },
+  { route: 'notes', icon: '🗒️', label: 'Catatan' },
   { route: 'review', icon: '📊', label: 'Review' },
   { route: 'settings', icon: '⚙️', label: 'Setting' }
 ];

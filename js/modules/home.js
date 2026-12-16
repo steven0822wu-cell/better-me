@@ -72,7 +72,7 @@ export default {
           ['💰', 'Saldo bulan ini', 'finance'],
           ['📈', 'Portofolio', 'invest'],
           ['🎯', 'Target aktif', 'target'],
-          ['📓', 'Jurnal', 'notes']
+          ['🗒️', 'Catatan', 'notes']
         ].map(([i, l, r], idx) => tile(i, l, '—', r, idx)).join('')}
       </div>`;
 
@@ -211,15 +211,14 @@ async function loadInvest(el, uid) {
 }
 
 async function loadNotes(el, uid) {
-  const since = addDays(today(), -60);
-  const { data, error } = await sb.from('notes').select('tipe,tanggal,isi').eq('user_id', uid).eq('tipe', 'harian').gte('tanggal', since);
+  const { data, error } = await sb.from('notes').select('tipe,isi').eq('user_id', uid).in('tipe', ['catatan', 'checklist', 'belajar']);
   if (error) return setTile(el, 'notes', '—', null);
-  const days = new Set((data || []).filter(n => (n.isi || '').split('\n').some(l => l.trim() && !/^#{1,3}\s/.test(l) && !/^\s*[-*•]\s*$/.test(l))).map(n => n.tanggal));
-  let d = days.has(today()) ? today() : addDays(today(), -1), s = 0;
-  while (days.has(d)) { s++; d = addDays(d, -1); }
-  setTile(el, 'notes', s ? `🔥 ${s} hari` : days.has(today()) ? '✓' : 'Belum', null);
+  // Item checklist yang belum dicentang
+  const open = (data || []).filter(n => n.tipe === 'checklist')
+    .reduce((a, n) => a + (n.isi || '').split('\n').filter(l => /^\s*[-*•]\s+\[ \]\s*\S/.test(l)).length, 0);
+  setTile(el, 'notes', String((data || []).length), null);
   const lbl = el.querySelector('[data-tile="notes"] .tile-label');
-  if (lbl) lbl.textContent = days.has(today()) ? 'Jurnal · hari ini ✓' : 'Jurnal · hari ini belum';
+  if (lbl) lbl.textContent = open ? `Catatan · ☑️ ${open} item belum` : 'Catatan';
 }
 
 async function loadWishlistOld(el, uid) {

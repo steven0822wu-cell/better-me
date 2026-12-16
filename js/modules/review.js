@@ -402,7 +402,7 @@ function drawReflect() {
         <ul class="rv-aksi" id="rv-aksi"></ul>
         ${ro ? '' : `<form class="rv-add" id="rv-add"><input placeholder="Contoh: Batasi makan di luar maks Rp 1,5 jt" maxlength="160"><button class="btn btn-ghost btn-sm">＋</button></form>
         <div class="form-actions"><button class="btn" id="rv-save">💾 Simpan refleksi</button>
-          <span class="muted small">Tersimpan juga di 📓 Note & Journal</span></div>`}
+          <span class="muted small">Tersimpan juga di 🗒️ Catatan</span></div>`}
       </section>
     </div>`;
   const list = box.querySelector('#rv-aksi');

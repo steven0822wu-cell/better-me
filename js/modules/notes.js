@@ -1,4 +1,4 @@
-// Note & Journal — catatan penting, hasil belajar, jurnal harian & mingguan
+// Catatan — catatan penting, checklist, hasil belajar, review bulanan
 import { sb } from '../supabase.js';
 import { state, assertCanEdit } from '../state.js';
 import { toast, esc, modal } from '../ui.js';
@@ -10,17 +10,14 @@ export const TIPE = {
   catatan:  { icon: '📝', label: 'Catatan' },
   checklist:{ icon: '☑️', label: 'Checklist' },
   belajar:  { icon: '📚', label: 'Hasil belajar' },
-  harian:   { icon: '📔', label: 'Jurnal harian' },
-  mingguan: { icon: '🗓️', label: 'Jurnal mingguan' },
-  review:   { icon: '📊', label: 'Review bulanan' }
+  review:   { icon: '📊', label: 'Review bulanan' },
+  // Jurnal sudah tidak dipakai — hanya untuk menampilkan catatan jurnal lama
+  harian:   { icon: '📔', label: 'Jurnal (lama)', legacy: true },
+  mingguan: { icon: '🗓️', label: 'Jurnal (lama)', legacy: true }
 };
-const MOOD = ['😞', '😕', '😐', '🙂', '😄'];
-const MOOD_LBL = ['Berat', 'Kurang', 'Biasa', 'Baik', 'Luar biasa'];
 
 // Kerangka isi — dipakai saat catatan baru masih kosong
 const TEMPLATE = {
-  harian: '## Yang aku syukuri hari ini\n- \n\n## Yang berjalan baik\n- \n\n## Yang bisa diperbaiki\n- \n\n## Rencana besok\n- ',
-  mingguan: '## Pencapaian minggu ini\n- \n\n## Tantangan\n- \n\n## Pelajaran\n- \n\n## Fokus minggu depan\n- ',
   checklist: '- [ ] ',
   belajar: '## Topik\n\n\n## Poin penting\n- \n\n## Yang masih bingung\n- \n\n## Sumber\n- '
 };
@@ -80,12 +77,11 @@ export default {
     el.innerHTML = `
       <header class="page-head">
         <div>
-          <p class="eyebrow">Note & Journal</p>
-          <h1 class="page-title">Catatan & Jurnal</h1>
+          <p class="eyebrow">Notes</p>
+          <h1 class="page-title">Catatan</h1>
         </div>
         <div class="date-nav nt-quick" data-edit>
-          <button class="btn btn-ghost" data-new="harian">📔 Jurnal hari ini</button>
-          <button class="btn btn-ghost" data-new="mingguan">🗓️ Jurnal minggu ini</button>
+          <button class="btn btn-ghost" data-new="checklist">☑️ Checklist</button>
           <button class="btn" data-new="catatan">＋ Catatan</button>
         </div>
       </header>
@@ -122,25 +118,17 @@ async function load() {
   draw();
 }
 
-function streak() {
-  const days = new Set(notes.filter(n => n.tipe === 'harian' && filled(n)).map(n => n.tanggal));
-  let d = days.has(today()) ? today() : addDays(today(), -1), s = 0;
-  while (days.has(d)) { s++; d = addDays(d, -1); }
-  return { s, todayDone: days.has(today()) };
-}
-
 function draw() { drawSummary(); drawTabs(); drawList(); }
 
 function drawSummary() {
-  const st = streak(), ym = today().slice(0, 7);
-  const monthJ = notes.filter(n => isJournal(n.tipe) && n.tanggal.startsWith(ym)).length;
-  const moods = notes.filter(n => n.tipe === 'harian' && n.mood && n.tanggal >= addDays(today(), -6)).map(n => n.mood);
-  const avg = moods.length ? moods.reduce((a, b) => a + b, 0) / moods.length : 0;
+  const ym = today().slice(0, 7);
+  const cls = notes.filter(n => n.tipe === 'checklist').map(n => checkStat(n.isi));
+  const items = cls.reduce((a, c) => a + c.total, 0), itemsDone = cls.reduce((a, c) => a + c.done, 0);
   el.querySelector('#nt-sum').innerHTML = [
-    ['🔥', 'Streak jurnal harian', st.s ? `${st.s} hari` : '–', st.todayDone ? '<small class="amt-in">✓ hari ini sudah</small>' : '<small class="muted">hari ini belum</small>'],
-    ['📔', 'Jurnal bulan ini', monthJ, ''],
-    ['🙂', 'Mood 7 hari', avg ? MOOD[Math.round(avg) - 1] : '–', avg ? `<small class="muted">${MOOD_LBL[Math.round(avg) - 1]} · ${moods.length} jurnal</small>` : ''],
-    ['📚', 'Total catatan', notes.length, `<small class="muted">${notes.filter(n => n.tipe === 'belajar').length} hasil belajar</small>`]
+    ['📝', 'Total catatan', notes.length, `<small class="muted">${notes.filter(n => n.tanggal.startsWith(ym)).length} dibuat bulan ini</small>`],
+    ['☑️', 'Checklist', items ? `${itemsDone}/${items}` : '–', items ? `<small class="muted">${items - itemsDone} item belum dicentang</small>` : ''],
+    ['📚', 'Hasil belajar', notes.filter(n => n.tipe === 'belajar').length, ''],
+    ['📌', 'Disematkan', notes.filter(n => n.pinned).length, '']
   ].map(([i, l, v, x], k) => `<div class="card tile" style="animation-delay:${k * 60}ms"><span class="tile-icon">${i}</span>
       <span class="tile-label">${l}</span><span class="tile-value">${v}</span>${x}</div>`).join('');
 }
@@ -148,7 +136,7 @@ function drawSummary() {
 function drawTabs() {
   const box = el.querySelector('#nt-tabs');
   const cnt = t => notes.filter(n => t === 'all' || n.tipe === t).length;
-  box.innerHTML = [['all', '', 'Semua'], ...Object.entries(TIPE).map(([k, v]) => [k, v.icon, v.label])]
+  box.innerHTML = [['all', '', 'Semua'], ...Object.entries(TIPE).filter(([, v]) => !v.legacy).map(([k, v]) => [k, v.icon, v.label])]
     .map(([k, i, l]) => `<button class="tg-kat ${tab === k ? 'active' : ''}" data-t="${k}">${i} ${l} <b>${cnt(k)}</b></button>`).join('');
   box.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tab = b.dataset.t; drawTabs(); drawList(); });
 }
@@ -173,7 +161,7 @@ function card(n, i) {
         <span>${t.icon} ${t.label}</span>
         <span>${n.pinned ? '📌 ' : ''}${n.rahasia ? '🔒 ' : ''}${dateLabel(n)}</span>
       </header>
-      <h3 class="nt-title">${n.mood ? `<span class="nt-mood" title="${MOOD_LBL[n.mood - 1]}">${MOOD[n.mood - 1]}</span>` : ''}${esc(titleOf(n))}</h3>
+      <h3 class="nt-title">${esc(titleOf(n))}</h3>
       ${n.tipe === 'checklist' && cs.total ? body : n.tipe === 'checklist' ? '<p class="nt-snip muted">Belum ada isi.</p>' : snip ? `<p class="nt-snip">${esc(snip.slice(0, 260))}</p>` : '<p class="nt-snip muted">Belum ada isi.</p>'}
       ${cs.total ? `<div class="nt-prog"><i style="width:${cs.done / cs.total * 100}%"></i></div><span class="nt-progl muted small">☑️ ${cs.done}/${cs.total} selesai</span>` : ''}
       ${(n.tags || []).length ? `<div class="nt-tags">${n.tags.map(g => `<button class="nt-tag" data-tag="${esc(g)}">#${esc(g)}</button>`).join('')}</div>` : ''}
@@ -188,7 +176,7 @@ function drawList() {
     (b.pinned - a.pinned) || b.tanggal.localeCompare(a.tanggal) || String(b.updated_at).localeCompare(String(a.updated_at)));
   if (!list.length) {
     box.innerHTML = `<div class="empty"><div class="empty-icon">${persona().mascot}</div><p class="muted">${
-      notes.length ? 'Tidak ada yang cocok.' : state.readOnly ? 'Belum ada catatan.' : 'Belum ada catatan. Mulai dari <b>📔 Jurnal hari ini</b> atau <b>＋ Catatan</b>.'}</p></div>`;
+      notes.length ? 'Tidak ada yang cocok.' : state.readOnly ? 'Belum ada catatan.' : 'Belum ada catatan. Mulai dari <b>＋ Catatan</b> atau <b>☑️ Checklist</b>.'}</p></div>`;
     return;
   }
   // Kelompok per bulan
@@ -211,8 +199,7 @@ function openView(n) {
   const m = modal({ title: `${t.icon} ${titleOf(n)}` });
   m.el.querySelector('.modal').classList.add('modal-wide');
   m.body.innerHTML = `
-    <p class="muted small nt-vmeta">${t.label} · ${n.tipe === 'mingguan' ? 'Minggu ' + weekLabel(n.tanggal) : fmtLong(n.tanggal)}
-      ${n.mood ? ` · Mood ${MOOD[n.mood - 1]} ${MOOD_LBL[n.mood - 1]}` : ''}${n.rahasia ? ' · 🔒 Rahasia' : ''}</p>
+    <p class="muted small nt-vmeta">${t.label} · ${n.tipe === 'mingguan' ? 'Minggu ' + weekLabel(n.tanggal) : fmtLong(n.tanggal)}${n.rahasia ? ' · 🔒 Rahasia' : ''}</p>
     <div class="md">${renderMd(n.isi) || '<p class="muted">Belum ada isi.</p>'}</div>
     ${(n.tags || []).length ? `<div class="nt-tags">${n.tags.map(g => `<span class="nt-tag">#${esc(g)}</span>`).join('')}</div>` : ''}
     <div class="form-actions" data-edit>
@@ -256,16 +243,7 @@ function openView(n) {
 
 // ---------- Tulis / edit ----------
 function quickNew(tipe) {
-  if (tipe === 'harian') {
-    const ex = notes.find(n => n.tipe === 'harian' && n.tanggal === today());
-    return openEditor(ex || { tipe, tanggal: today() });
-  }
-  if (tipe === 'mingguan') {
-    const w = weekStart(today());
-    const ex = notes.find(n => n.tipe === 'mingguan' && n.tanggal === w);
-    return openEditor(ex || { tipe, tanggal: w });
-  }
-  openEditor({ tipe: ['belajar', 'checklist'].includes(tab) ? tab : 'catatan', tanggal: today() });
+  openEditor({ tipe: tipe === 'checklist' ? 'checklist' : ['belajar', 'checklist'].includes(tab) ? tab : 'catatan', tanggal: today() });
 }
 
 const draftKey = n => `bm_note_draft_${state.me.id}_${n.id || 'new-' + n.tipe}`;
@@ -287,15 +265,13 @@ function openEditor(n) {
   const render = () => {
     m.body.innerHTML = `
       <form class="nt-form" autocomplete="off">
-        <div class="nt-types">${Object.entries(TIPE).filter(([k]) => k !== 'review' || v.tipe === 'review').map(([k, t]) => `
+        <div class="nt-types">${Object.entries(TIPE).filter(([k, x]) => (k !== 'review' && !x.legacy) || v.tipe === k).map(([k, t]) => `
           <label class="chip"><input type="radio" name="tipe" value="${k}" ${v.tipe === k ? 'checked' : ''}><span>${t.icon} ${t.label}</span></label>`).join('')}</div>
         <div class="row">
           <label class="grow">Judul <small class="muted">${isJournal(v.tipe) ? '(opsional)' : ''}</small>
             <input name="judul" maxlength="150" value="${esc(v.judul)}" placeholder="${isJournal(v.tipe) ? 'Otomatis: Jurnal + tanggal' : v.tipe === 'belajar' ? 'Contoh: Kosakata HSK 3 bab 5' : v.tipe === 'checklist' ? 'Contoh: Belanja bulanan, Persiapan ujian' : 'Judul catatan'}"></label>
           <label>${v.tipe === 'mingguan' ? 'Minggu mulai (Senin)' : 'Tanggal'}<input type="date" name="tanggal" value="${v.tanggal}" required></label>
         </div>
-        ${isJournal(v.tipe) ? `<div class="nt-moods"><span class="muted small">Mood:</span>${MOOD.map((e, i) => `
-          <button type="button" class="nt-moodbtn ${v.mood === i + 1 ? 'active' : ''}" data-mood="${i + 1}" title="${MOOD_LBL[i]}">${e}</button>`).join('')}</div>` : ''}
         <div class="nt-edit-wrap">
           <div class="nt-tools">
             <button type="button" data-md="## " title="Sub-judul">H</button>
@@ -332,10 +308,6 @@ function openEditor(n) {
       render();
     });
     f.tanggal.onchange = () => { if (f.querySelector('[name=tipe]:checked').value === 'mingguan') f.tanggal.value = weekStart(f.tanggal.value); store(); };
-    f.querySelectorAll('[data-mood]').forEach(b => b.onclick = () => {
-      v.mood = v.mood === +b.dataset.mood ? null : +b.dataset.mood;
-      f.querySelectorAll('[data-mood]').forEach(x => x.classList.toggle('active', +x.dataset.mood === v.mood)); store();
-    });
     // tombol format
     f.querySelectorAll('[data-md]').forEach(b => b.onclick = () => {
       const s = ta.selectionStart, ls = ta.value.lastIndexOf('\n', s - 1) + 1;
@@ -383,9 +355,7 @@ function openEditor(n) {
       dropDraft(n);
       if (edit) Object.assign(n, res.data); else notes.unshift(res.data);
       m.close(); draw();
-      if (!edit && row.tipe === 'harian' && row.tanggal === today()) {
-        const s = streak().s; sticker(s > 1 ? `🔥 Streak jurnal ${s} hari!` : '📔 Jurnal hari ini tercatat!');
-      } else sticker(edit ? '✨ Tersimpan' : '📝 Tercatat!');
+      sticker(edit ? '✨ Tersimpan' : '📝 Tercatat!');
     };
     (edit || isJournal(v.tipe) ? ta : f.judul).focus();
   }
