@@ -9,7 +9,9 @@ import { today, addDays, parse } from '../date.js';
 import { balanceOf } from './finance.js';
 import { position, JENIS } from './invest.js';
 import { saveSnapshot } from './snapshot.js';
-import { loadLife, lifeHtml, lifeScore, lifeHighlights } from './review-life.js';
+import { loadLife, lifeHtml, lifeScore, lifeHighlights, habitMonth, todoMonth, gymMonth, sleepMonth } from './review-life.js';
+import { groupedBars, donut, ring, lineChart, hBars, PAL, C_IN, C_OUT, C_INV, C_KAS, shortN } from './review-charts.js';
+import { OTOT } from './gym.js';
 
 const BULAN_N = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const BULAN = m => `${BULAN_N[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
@@ -22,7 +24,7 @@ const pct = (a, b) => b ? (a - b) / Math.abs(b) * 100 : null;
 const pctS = v => v == null ? '' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(Math.abs(v) < 10 ? 1 : 0).replace('.', ',')}%`;
 const isAdj = t => Number(t.unit) === 0 && String(t.catatan || '').startsWith('⚖️');
 
-let el, month = today().slice(0, 7), D = null, note = null, prevNote = null;
+let el, month = today().slice(0, 7), D = null, note = null, prevNote = null, V = null;
 
 export default {
   async render(root) {
@@ -34,11 +36,13 @@ export default {
           <button class="icon-btn" id="rv-prev" aria-label="Bulan sebelumnya">‹</button>
           <span class="rv-month" id="rv-month"></span>
           <button class="icon-btn" id="rv-next" aria-label="Bulan berikutnya">›</button>
+          <button class="btn" id="rv-info">🖨️ Infografis PDF</button>
         </div>
       </header>
       <div id="rv-body"><p class="muted">Menyiapkan review…</p></div>`;
     el.querySelector('#rv-prev').onclick = () => go(shift(month, -1));
     el.querySelector('#rv-next').onclick = () => go(shift(month, 1));
+    el.querySelector('#rv-info').onclick = () => V ? openInfographic() : toast('Tunggu sebentar, data masih dimuat…');
     D = null;
     await load();
   }
@@ -233,6 +237,20 @@ function draw() {
   const delta = (a, b, invert = false) => { const v = pct(a, b); if (v == null) return ''; const good = invert ? v <= 0 : v >= 0;
     return `<small class="rv-delta ${good ? 'good' : 'bad'}">${v >= 0 ? '▲' : '▼'} ${pctS(v).replace(/[+−]/, '')}</small>`; };
 
+  // ----- Data grafik -----
+  const months6 = [5, 4, 3, 2, 1, 0].map(k => shift(month, -k));
+  const fin6 = months6.map(m => finOf(m));
+  const firstData = fin6.findIndex(f => f.rows.length || f.inv);
+  const m6 = firstData < 0 ? months6.slice(-1) : months6.slice(firstData), f6 = fin6.slice(firstData < 0 ? 5 : firstData);
+  const catTop = cats.filter(c => c.now > 0).slice(0, 5);
+  const catRest = cats.filter(c => c.now > 0).slice(5).reduce((a, c) => a + c.now, 0);
+  const catItems = [...catTop.map((c, i) => ({ label: catName(c.id), value: c.now, color: PAL[i] })), ...(catRest ? [{ label: 'Lainnya', value: catRest, color: PAL[5] }] : [])];
+  const allocItems = Object.entries(I.alloc).sort((a, b) => b[1] - a[1]).map(([j, v], i) => ({ label: `${JENIS[j]?.icon || ''} ${JENIS[j]?.label || j}`, value: v, color: PAL[i % 6] }));
+  const H = D.L ? habitMonth(D.L, month) : null, Td = D.L ? todoMonth(D.L, month) : null, G = D.L ? gymMonth(D.L, month) : null, S = D.L ? sleepMonth(D.L, month) : null;
+  const tgt = D.L ? D.L.tprog.filter(x => x.t.status === 'aktif') : [];
+  const tgtAvg = tgt.length ? tgt.reduce((a, x) => a + x.pct, 0) / tgt.length : null;
+  V = { F, P, I, nwE, nwS, kasE, running, score, scored, okN, hl, links, jRows, buds, over, trend, m6, f6, catItems, allocItems, H, Td, G, S, tgt, tgtAvg, top5 };
+
   el.querySelector('#rv-body').innerHTML = `
     <nav class="rv-nav">${[['rv-fin', '💰 Keuangan'], ['rv-inv', '📈 Investasi'], ['rv-link', '🔗 Keuangan × Investasi'], ['rv-nw', '🧭 Net worth'],
       ...(D.L ? [['rv-habit', '✅ Habit'], ['rv-todo', '📝 To-do'], ['rv-gym', '🏋️ Gym'], ['rv-target', '🎯 Target']] : []), ['rv-refl', '📝 Refleksi']]
@@ -247,6 +265,13 @@ function draw() {
       </div>
       <ul class="rv-checks">${score.map(([ok, t, d]) => `
         <li class="${ok === null ? 'na' : ok ? 'ok' : 'warn'}"><span>${ok === null ? '⚪' : ok ? '✅' : '⚠️'}</span><div><b>${t}</b><small class="muted">${d}</small></div></li>`).join('')}</ul>
+      <div class="rv-rings">
+        <div>${ring(F.inc ? Math.max(0, F.rate) : null, { color: C_IN, label: 'Savings rate' })}<span>Savings rate</span></div>
+        ${H && H.pct != null ? `<div>${ring(H.pct, { color: '#b453c4', label: 'Habit' })}<span>Habit</span></div>` : ''}
+        ${Td && Td.n ? `<div>${ring(Td.pct, { color: C_INV, label: 'To-do' })}<span>To-do selesai</span></div>` : ''}
+        ${tgtAvg != null ? `<div>${ring(tgtAvg, { color: '#d9a400', label: 'Target' })}<span>Rata-rata target</span></div>` : ''}
+        ${G && (G.n || D.L.workouts.length) ? `<div>${ring(Math.min(100, G.perWeek / 3 * 100), { color: C_OUT, label: 'Olahraga' })}<span>Olahraga ${String(Math.round(G.perWeek * 10) / 10).replace('.', ',')}×/mgg</span></div>` : ''}
+      </div>
       ${hl.length ? `<div class="rv-hl"><h3>💡 Sorotan</h3><ul>${hl.map(h => `<li>${h}</li>`).join('')}</ul></div>` : ''}
     </section>
 
@@ -256,6 +281,14 @@ function draw() {
       ${tile('⬆️', 'Pengeluaran', fmt(F.out), delta(F.out, P.out, true), avgOut != null ? `rata-rata 3 bln ${fmt(avgOut)}` : '')}
       ${tile(F.net >= 0 ? '🪙' : '⚠️', 'Sisa (ditabung)', sfmt(F.net), '', [F.inc ? `savings rate ${pctS(F.rate).replace('+', '')}` : '', F.inv ? `📈 ${fmt(F.inv)} ke investasi` : '', F.tarik ? `ditarik ${fmt(F.tarik)}` : ''].filter(Boolean).join(' · '))}
       ${tile('🏦', 'Total saldo akun', fmt(kasE), delta(kasE, kasS), `awal bulan ${fmt(kasS)}`)}
+    </div>
+    <div class="rv-cols rv-cols-chart">
+      <section class="card"><h3>Pemasukan vs pengeluaran <small class="muted">${m6.length} bulan</small></h3>
+        ${groupedBars({ cats: m6.map(BLN), series: [{ name: 'Pemasukan', color: C_IN, values: f6.map(f => f.inc) }, { name: 'Pengeluaran', color: C_OUT, values: f6.map(f => f.out) }, ...(f6.some(f => f.inv) ? [{ name: 'Ke investasi', color: C_INV, values: f6.map(f => f.inv) }] : [])], highlight: m6.length - 1 })}
+      </section>
+      <section class="card"><h3>Komposisi pengeluaran</h3>
+        ${catItems.length ? donut({ items: catItems, center: shortN(F.out), sub: 'pengeluaran' }) : '<p class="muted">Belum ada pengeluaran.</p>'}
+      </section>
     </div>
 
     <div class="rv-cols">
@@ -305,7 +338,7 @@ function draw() {
       </section>
       <section class="card">
         <h3>Alokasi akhir ${running ? 'hari ini' : 'bulan'}</h3>
-        ${allocHtml(I.alloc)}
+        ${allocItems.length ? donut({ items: allocItems, center: shortN(I.B.value), sub: 'portofolio' }) : '<p class="muted">–</p>'}
       </section>
     </div>` : '<section class="card"><p class="muted">Belum ada aset investasi. Tambahkan di halaman Invest.</p></section>'}
 
@@ -321,14 +354,18 @@ function draw() {
 
     <h2 class="rv-sec" id="rv-nw">🧭 Net worth</h2>
     <section class="card">
-      ${trend.length > 1 ? `
+      ${trend.length > 1 ? lineChart({ cats: trend.map(t => BLN(t.m)), series: [
+          { name: 'Net worth', color: 'var(--primary)', values: trend.map(t => t.nw), area: true },
+          { name: 'Investasi', color: C_INV, values: trend.map(t => t.inv), dash: true },
+          { name: 'Kas', color: C_KAS, values: trend.map(t => t.kas) }] }) + `
+        <details class="rv-more"><summary class="muted small">Lihat rincian per bulan</summary>
         <div class="rv-trend">${trend.map(t => `
           <div class="rv-tcol ${t.m === month ? 'on' : ''} ${t.est ? 'est' : ''}" title="${BULAN(t.m)}: kas ${fmt(t.kas)} + investasi ${fmt(t.inv)}${t.est ? ' (investasi perkiraan)' : ''}">
             <span class="rv-tv">${short(t.nw)}</span>
             <div class="rv-stack" style="height:${Math.max(6, t.nw / maxNw * 150)}px">
               <i class="inv" style="flex:${Math.max(0, t.inv)}"></i><i class="kas" style="flex:${Math.max(0, t.kas)}"></i></div>
             <small>${BLN(t.m)}</small></div>`).join('')}</div>
-        <p class="rv-legend muted small"><i class="kas"></i> Kas (saldo akun) <i class="inv"></i> Investasi${trend.some(t => t.est) ? ' · garis putus-putus = investasi perkiraan' : ''}</p>`
+        <p class="rv-legend muted small"><i class="kas"></i> Kas (saldo akun) <i class="inv"></i> Investasi${trend.some(t => t.est) ? ' · arsiran = investasi perkiraan' : ''}</p></details>`
         : `<p class="muted">Net worth: <b>${fmt(nwE)}</b> (kas ${fmt(kasE)} + investasi ${fmt(I.B.value)}). Grafik muncul setelah ada data 2 bulan.</p>`}
     </section>
 
@@ -447,5 +484,115 @@ function drawReflect() {
     li.classList.toggle('done', p.aksi[i].done); li.querySelector('.md-box').textContent = p.aksi[i].done ? '✓' : '';
     pl.nextElementSibling.textContent = `${p.aksi.filter(a => a.done).length}/${p.aksi.length} terlaksana`;
     if (p.aksi.every(a => a.done)) sticker('🎯 Semua aksi terlaksana!');
+  };
+}
+
+// ---------- Infografis (siap disimpan sebagai PDF) ----------
+function openInfographic() {
+  document.querySelector('.rv-print')?.remove();
+  const v = V, who = state.viewing?.display_name || '', m = month;
+  const ink = '#1b2430';
+  const cleanHl = h => h.replace(/<[^>]+>/g, '');
+  const kpi = (l, val, sub, cls = '') => `<div class="ig-kpi ${cls}"><span>${l}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const ref = parseNote(note);
+  const pages = [];
+  pages.push(`
+    <header class="ig-head">
+      <div><p class="ig-eyebrow">BETTER ME · REVIEW BULANAN</p><h1>${BULAN(m)}</h1><p class="ig-who">${esc(who)}${v.running ? ' · sampai ' + parse(today()).getDate() + ' ' + BLN(m) : ''}</p></div>
+      <div class="ig-score">${ring(v.scored.length ? v.okN / v.scored.length * 100 : 0, { size: 110, thick: 12, color: '#2a78d6', ink, track: '#e6ebf1' })}
+        <span><b>${v.okN}/${v.scored.length}</b> indikator tercapai</span></div>
+    </header>
+    <div class="ig-kpis">
+      ${kpi('Net worth', fmt(v.nwE), `${v.nwE >= v.nwS ? '▲' : '▼'} ${fmt(Math.abs(v.nwE - v.nwS))} vs bulan lalu`, v.nwE >= v.nwS ? 'up' : 'down')}
+      ${kpi('Pemasukan', fmt(v.F.inc), v.P.inc ? `bulan lalu ${fmt(v.P.inc)}` : '')}
+      ${kpi('Pengeluaran', fmt(v.F.out), v.P.out ? `bulan lalu ${fmt(v.P.out)}` : '')}
+      ${kpi('Sisa / ditabung', sfmt(v.F.net), v.F.inc ? `savings rate ${Math.round(v.F.rate)}%` : '', v.F.net >= 0 ? 'up' : 'down')}
+    </div>
+    <section class="ig-card"><h3>💰 Pemasukan vs pengeluaran · ${v.m6.length} bulan</h3>
+      ${groupedBars({ cats: v.m6.map(BLN), series: [{ name: 'Pemasukan', color: C_IN, values: v.f6.map(f => f.inc) }, { name: 'Pengeluaran', color: C_OUT, values: v.f6.map(f => f.out) }, ...(v.f6.some(f => f.inv) ? [{ name: 'Ke investasi', color: C_INV, values: v.f6.map(f => f.inv) }] : [])], height: 165, ink, grid: '#e6ebf1', highlight: v.m6.length - 1 })}
+    </section>
+    <div class="ig-row">
+      <section class="ig-card"><h3>🧾 Komposisi pengeluaran</h3>
+        ${v.catItems.length ? donut({ items: v.catItems, size: 124, thick: 20, center: shortN(v.F.out), sub: 'total', ink }) : '<p class="ig-muted">Belum ada pengeluaran.</p>'}
+      </section>
+      <section class="ig-card"><h3>🥧 Alokasi investasi</h3>
+        ${v.allocItems.length ? donut({ items: v.allocItems, size: 124, thick: 20, center: shortN(v.I.B.value), sub: 'portofolio', ink }) : '<p class="ig-muted">Belum ada aset.</p>'}
+      </section>
+    </div>
+    <div class="ig-row">
+      <section class="ig-card"><h3>📈 Investasi bulan ini</h3>
+        <div class="ig-mini">
+          ${kpi('Nilai', fmt(v.I.B.value), `awal ${fmt(v.I.A.value)}`)}
+          ${kpi('Hasil harga', sfmt(v.I.change), v.I.ret != null ? `${v.I.ret >= 0 ? '+' : ''}${(Math.round(v.I.ret * 10) / 10).toString().replace('.', ',')}%` : '', v.I.change >= 0 ? 'up' : 'down')}
+          ${kpi('Setoran', sfmt(v.I.net), v.F.inv ? `top up ${fmt(v.F.inv)}` : '')}
+        </div>
+        ${v.jRows.length ? hBars(v.jRows.map((r, i) => ({ label: `${JENIS[r.j]?.label || r.j}`, value: r.ve, color: PAL[i % 6] })), { fmtV: shortN }) : ''}
+      </section>
+      <section class="ig-card"><h3>🔗 Keuangan × Investasi</h3>
+        ${v.links.length ? `<ul class="ig-list">${v.links.map(l => `<li>${cleanHl(l)}</li>`).join('')}</ul>` : '<p class="ig-muted">Belum cukup data.</p>'}
+      </section>
+    </div>`);
+
+  pages.push(`
+    ${v.trend.length > 1 ? `<section class="ig-card"><h3>🧭 Net worth ${v.trend.length} bulan</h3>
+      ${lineChart({ cats: v.trend.map(t => BLN(t.m)), series: [{ name: 'Net worth', color: '#2a78d6', values: v.trend.map(t => t.nw), area: true }, { name: 'Investasi', color: '#b453c4', values: v.trend.map(t => t.inv), dash: true }, { name: 'Kas', color: C_KAS, values: v.trend.map(t => t.kas) }], height: 150, ink, grid: '#e6ebf1' })}</section>` : ''}
+    <div class="ig-rings">
+      <div>${ring(v.F.inc ? Math.max(0, v.F.rate) : null, { size: 92, color: C_IN, ink, track: '#e6ebf1' })}<b>Savings rate</b><small>${fmt(v.F.net)}</small></div>
+      <div>${ring(v.H?.pct ?? null, { size: 92, color: '#b453c4', ink, track: '#e6ebf1' })}<b>Habit</b><small>${v.H?.perfect ?? 0} hari sempurna</small></div>
+      <div>${ring(v.Td?.n ? v.Td.pct : null, { size: 92, color: C_INV, ink, track: '#e6ebf1' })}<b>To-do</b><small>${v.Td?.n ? `${v.Td.done}/${v.Td.n} tugas` : '–'}</small></div>
+      <div>${ring(v.tgtAvg, { size: 92, color: '#d9a400', ink, track: '#e6ebf1' })}<b>Target</b><small>${v.tgt.length} aktif</small></div>
+      <div>${ring(v.G ? Math.min(100, v.G.perWeek / 3 * 100) : null, { size: 92, color: C_OUT, ink, track: '#e6ebf1' })}<b>Olahraga</b><small>${v.G ? `${v.G.n} sesi` : '–'}</small></div>
+    </div>
+    <div class="ig-row">
+      <section class="ig-card"><h3>✅ Habit</h3>
+        ${v.H?.rows?.length ? hBars(v.H.rows.slice(0, 7).map(r => ({ label: `${r.h.icon || ''} ${r.h.nama}`, value: r.pct, color: r.pct >= 70 ? C_IN : r.pct >= 50 ? '#d9a400' : C_OUT })), { fmtV: x => Math.round(x) + '%', max: 100 }) : '<p class="ig-muted">Belum ada habit.</p>'}
+        ${v.S ? `<p class="ig-muted">😴 Rata-rata tidur ${String(Math.round(v.S.avg * 10) / 10).replace('.', ',')} jam (${v.S.n} malam)</p>` : ''}
+      </section>
+      <section class="ig-card"><h3>🏋️ Otot yang dilatih</h3>
+        ${v.G && Object.keys(v.G.ot).length ? hBars(OTOT.map(o => ({ label: `${o.icon} ${o.id}`, value: v.G.ot[o.id] || 0, color: C_OUT })), { fmtV: x => x + '×' }) : '<p class="ig-muted">Belum ada sesi gym.</p>'}
+        ${v.G ? `<p class="ig-muted">${v.G.n} sesi · ${Math.floor(v.G.mins / 60)}j ${v.G.mins % 60}m${v.G.prs.length ? ` · 🏆 ${v.G.prs.length} PR baru` : ''}</p>` : ''}
+      </section>
+    </div>
+    <div class="ig-row">
+      <section class="ig-card"><h3>🎯 Target</h3>
+        ${v.tgt.length ? hBars(v.tgt.slice(0, 6).map(x => ({ label: `${x.t.icon || '🎯'} ${x.t.judul}`, value: x.pct, color: !x.pace || x.pace.diff >= 0 ? C_IN : x.pace.diff >= -10 ? '#d9a400' : C_OUT })), { fmtV: x => Math.round(x) + '%', max: 100 }) : '<p class="ig-muted">Belum ada target aktif.</p>'}
+      </section>
+      <section class="ig-card"><h3>📝 To-do</h3>
+        ${v.Td?.n ? hBars(v.Td.byPri.filter(x => x.n).map(x => ({ label: { 1: '🔥 Penting', 2: '• Normal', 3: '☁️ Santai' }[x.p], value: x.done / x.n * 100, color: C_INV })), { fmtV: x => Math.round(x) + '%', max: 100 })
+          + `<p class="ig-muted">${v.Td.missed} terlewat${v.Td.rut.n ? ` · rutinitas ${v.Td.rut.done}/${v.Td.rut.n}` : ''}</p>` : '<p class="ig-muted">Belum ada tugas.</p>'}
+      </section>
+    </div>
+    ${v.hl.length ? `<section class="ig-card"><h3>💡 Sorotan</h3><ul class="ig-list">${v.hl.map(h => `<li>${cleanHl(h)}</li>`).join('')}</ul></section>` : ''}
+    ${ref.ref || ref.aksi.length ? `<section class="ig-card"><h3>📝 Refleksi & aksi bulan depan</h3>
+      ${ref.ref ? `<p class="ig-ref">${esc(ref.ref).replace(/\n/g, '<br>')}</p>` : ''}
+      ${ref.aksi.length ? `<ul class="ig-aksi">${ref.aksi.map(a => `<li>${a.done ? '☑' : '☐'} ${esc(a.text)}</li>`).join('')}</ul>` : ''}</section>` : ''}
+    <footer class="ig-foot">Dibuat otomatis oleh Better Me · ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</footer>`);
+
+  const wrap = document.createElement('div');
+  wrap.className = 'rv-print';
+  wrap.innerHTML = `
+    <div class="ig-bar">
+      <b>🖨️ Infografis ${BULAN(m)}</b>
+      <span class="ig-hint">Klik <b>Simpan PDF</b>, lalu pilih <b>"Save as PDF / Simpan sebagai PDF"</b> di jendela cetak.</span>
+      <button class="btn" data-ig="print">💾 Simpan PDF</button>
+      <button class="btn btn-ghost" data-ig="close">✕ Tutup</button>
+    </div>
+    <div class="ig-doc">${pages.map(pg => `<div class="ig-page"><div class="ig-in">${pg}</div></div>`).join('')}</div>`;
+  document.body.appendChild(wrap);
+  // Pastikan tiap halaman muat 1 lembar A4: kalau isinya kepanjangan, diperkecil sedikit
+  requestAnimationFrame(() => wrap.querySelectorAll('.ig-in').forEach(inn => {
+    const max = 1123 - 56, h = inn.scrollHeight;
+    if (h > max) inn.style.zoom = (max / h).toFixed(3);
+  }));
+  document.body.classList.add('ig-open');
+  const close = () => { wrap.remove(); document.body.classList.remove('ig-open'); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  wrap.querySelector('[data-ig=close]').onclick = close;
+  wrap.querySelector('[data-ig=print]').onclick = () => {
+    const t = document.title;
+    document.title = `Review ${BULAN(m)}${who ? ' - ' + who : ''}`;     // jadi nama file PDF
+    window.print();
+    setTimeout(() => { document.title = t; }, 1000);
   };
 }

@@ -37,7 +37,7 @@ export async function loadLife(uid) {
 }
 
 // ---------- Habit ----------
-function habitMonth(L, m) {
+export function habitMonth(L, m) {
   const end = lastDayOf(m), start = `${m}-01`;
   if (end < start) return null;
   const rows = [];
@@ -74,7 +74,7 @@ function habitMonth(L, m) {
   return { rows: rows.sort((a, b) => b.pct - a.pct), pct, perfect, days };
 }
 
-function sleepMonth(L, m) {
+export function sleepMonth(L, m) {
   const rows = L.sleep.filter(s => s.malam.startsWith(m) && s.bangun_at);
   if (!rows.length) return null;
   const durs = rows.map(s => (new Date(s.bangun_at) - new Date(s.tidur_at)) / 36e5).filter(h => h > 0 && h < 20);
@@ -84,7 +84,7 @@ function sleepMonth(L, m) {
 }
 
 // ---------- To-do ----------
-function todoMonth(L, m) {
+export function todoMonth(L, m) {
   const end = lastDayOf(m);
   const list = L.todos.filter(t => t.tanggal.startsWith(m) && t.tanggal <= end);
   if (!list.length) return { n: 0 };
@@ -98,7 +98,7 @@ function todoMonth(L, m) {
 }
 
 // ---------- Gym ----------
-function gymMonth(L, m) {
+export function gymMonth(L, m) {
   const end = lastDayOf(m);
   const ws = L.workouts.filter(w => w.tanggal.startsWith(m) && w.tanggal <= end);
   const setsOf = w => L.sets.get(w.id) || [];
